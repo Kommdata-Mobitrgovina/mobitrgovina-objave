@@ -2,7 +2,9 @@ name: Nadzor strani
 
 on:
   schedule:
-    - cron: "*/5 * * * *"   # vsakih 5 minut (GitHub lahko zamakne za nekaj minut)
+    # En zagon teče ~5,5 ure in sam preverja stran vsakih 5 minut (GitHub kratke urnike zamika tudi za 2 uri).
+    # Urnik na 20 minut poskrbi, da naslednji zagon vedno čaka v vrsti in začne takoj, ko prejšnji konča.
+    - cron: "*/20 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -10,12 +12,12 @@ permissions:
 
 concurrency:
   group: nadzor
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   nadzor:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,7 +34,7 @@ jobs:
       - name: Preveri stran
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-        run: python3 nadzor.py
+        run: python3 -u nadzor.py --zanka 330
       - name: Shrani stanje
         if: always()
         uses: actions/cache/save@v4

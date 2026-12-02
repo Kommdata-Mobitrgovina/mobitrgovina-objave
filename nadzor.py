@@ -1,4 +1,4 @@
-"""Nadzor spletne strani mobitrgovina.com (GitHub Actions, vsakih 5 minut).
+"""Nadzor spletne strani mobitrgovina.com (GitHub Actions, preverjanje vsakih 5 minut v zanki).
 
 Preveri naslovnico, trgovino, stran za odkup in podatke trgovine (Store API, mimo predpomnilnika).
 Ob izpadu ali zelo počasnem odzivu pošlje Marku obvestilo na Telegram, ob ponovnem delovanju pa sporoči,
@@ -84,7 +84,7 @@ def main() -> int:
     pocasni = [r for r in rez if r["ok"] and r["cas"] > POCASI_S]
     ura = datetime.now(timezone.utc).astimezone().strftime("%H:%M")
     for r in rez:
-        print(f"{'OK ' if r['ok'] else 'NAPAKA'} {r['cas']:>6.2f} s  {r['ime']}  {r['napaka']}")
+        print(f"{ura} {'OK ' if r['ok'] else 'NAPAKA'} {r['cas']:>6.2f} s  {r['ime']}  {r['napaka']}", flush=True)
 
     if slabi:
         zacetek = st.get("izpad_od") or zdaj
@@ -119,5 +119,27 @@ def main() -> int:
     return 0
 
 
+def zanka(minut: float, presledek_s: int = 300) -> int:
+    """Preverja vsakih `presledek_s` sekund, dokler ne mine `minut` minut.
+
+    GitHub urnike na 5 minut pogosto zamika tudi za 1–2 uri, zato en zagon teče dlje in preverja sam.
+    """
+    konec = time.monotonic() + minut * 60
+    while True:
+        zacetek = time.monotonic()
+        try:
+            main()
+        except Exception as e:  # en ponesrečen pregled ne sme ustaviti nadzora
+            print(f"Pregled ni uspel: {type(e).__name__}: {e}", flush=True)
+        print("-" * 40, flush=True)
+        pocakaj = presledek_s - (time.monotonic() - zacetek)
+        if time.monotonic() + max(pocakaj, 0) >= konec:
+            return 0
+        time.sleep(max(pocakaj, 5))
+
+
 if __name__ == "__main__":
+    import sys
+    if len(sys.argv) > 2 and sys.argv[1] == "--zanka":
+        raise SystemExit(zanka(float(sys.argv[2])))
     raise SystemExit(main())
