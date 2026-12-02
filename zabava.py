@@ -12,6 +12,8 @@ import math
 
 from PIL import Image, ImageDraw, ImageFilter
 
+import praznicno
+import zive_slike
 from video import H, W, Base, ease, font, wrap
 
 # kind: fact = zanimivost, myth = mit ali dejstvo, quiz = ugani, pov = šala, tip = nasvet
@@ -185,6 +187,8 @@ ITEMS = [
                "Oreo. Pie was the last one. After that, just boring numbers."),
 ]
 
+FOTO_PROPS = ("battery", "retro", "phone", "chat")  # pri teh se namesto risbe pokaže prava fotografija
+
 KIND_LABEL = {"fact": "DID YOU KNOW?", "myth": "MYTH OR FACT?", "quiz": "QUIZ TIME", "pov": "RELATABLE?",
               "tip": "PHONE TIP", "tot": "THIS OR THAT?", "list": "BE HONEST"}
 KIND_TAGS = {"fact": ["#didyouknow", "#techfacts", "#phonehistory"],
@@ -226,6 +230,8 @@ def caption(item: dict, rnd: random.Random) -> str:
     h = item["hook"].lower().replace("iphone", "iPhone").replace("sms", "SMS").replace("moma", "MoMA").replace("pov", "POV")
     first = rnd.choice(["📱", "🤯", "😂", "👀", "🔋"]) + " " + h[:1].upper() + h[1:]
     tags = KIND_TAGS[item["kind"]] + ["#phone", "#smartphone", "#techtok", "#fyp", "#mobitrgovina"]
+    if praznicno.aktivno():
+        tags += ["#christmas"]
     ask = {"quiz": "Did you guess it? 👇", "myth": "Did you believe it? 👇", "pov": "Be honest… 😅",
            "fact": "Did you know that? 👇", "tip": "Save this for later 📌",
            "tot": "A or B? Comment below 👇", "list": "Which one are you? 👇"}[item["kind"]]
@@ -457,6 +463,8 @@ def caption_sl(item: dict, rnd: random.Random) -> str:
     ask = {"quiz": "Si uganil? 👇", "myth": "Si verjel? 👇", "pov": "Bodi iskren… 😅", "fact": "Si to vedel? 👇",
            "tip": "Shrani za pozneje 📌", "tot": "A ali B? Napiši v komentar 👇", "list": "Kateri si ti? 👇"}[item["kind"]]
     tags = KIND_TAGS_SL[item["kind"]] + ["#telefon", "#mobitel", "#slovenija", "#mobitrgovina"]
+    if praznicno.aktivno():
+        tags += ["#prazniki"]
     return "\n".join([first, "", ask, "", "📦 Telefoni z garancijo in dostavo po vsej Sloveniji: mobitrgovina.com",
                       "", " ".join(dict.fromkeys(tags))])
 
@@ -472,24 +480,31 @@ class FunVideo(Base):
     """Naslov se izpiše beseda za besedo ob rekvizitu (baterija, stari telefon, sporočila, A/B) →
     alineje → razkritje s konfeti in tresljajem → zaključna kartica. Ozadje se ves čas rahlo giblje."""
 
-    def __init__(self, item: dict, theme=None, seed=None, lang="en"):
-        super().__init__(theme, random.Random(seed))
+    def __init__(self, item: dict, theme=None, seed=None, lang="en", foto=None, prop_foto=None):
+        super().__init__(theme, random.Random(seed), foto=foto, moc=1.2, blur=5.0 if foto is not None else 0.0)
         self.lang = lang
         self.tx = TXT[lang]
         self.it = localized(item, lang)
         self.prop = item.get("prop")
-        self.ink_on_accent = (12, 15, 22) if self.tname in ("temna", "rdeca") else (255, 255, 255)
+        self.ink_on_accent = self.t.get("on_accent", (12, 15, 22) if self.tname in ("temna", "rdeca") else (255, 255, 255))
+        # prava fotografija teme (star telefon, telefon v roki, polnjenje …) namesto narisanega rekvizita
+        self.prop_card = zive_slike.okvir(prop_foto, 640, 520) if prop_foto is not None else None
+        self._T = 10.0
         r = self.rnd
         self.bubbles = [(r.uniform(0, W), r.uniform(0, H), r.uniform(40, 160), r.uniform(-25, 25),
                          r.uniform(-60, -15), r.uniform(0, 6.28)) for _ in range(14)]
-        self.confetti = [(r.uniform(-1, 1), r.uniform(-1.4, -0.3), r.choice([self.t["accent"], (255, 255, 255),
-                         (255, 196, 0), (80, 200, 255), (120, 230, 140)]), r.uniform(10, 22)) for _ in range(70)]
+        barve = ([praznicno.GOLD, (255, 255, 255), (220, 40, 50), (60, 170, 90)] if self.festive else
+                 [self.t["accent"], (255, 255, 255), (255, 196, 0), (80, 200, 255), (120, 230, 140)])
+        self.confetti = [(r.uniform(-1, 1), r.uniform(-1.4, -0.3), r.choice(barve), r.uniform(10, 22))
+                         for _ in range(70)]
 
     def cuts(self, T):
         return [T * 0.24, T * 0.68, T - 2.2]
 
     # ---------------------------------------------------------------- ozadje in rekviziti
     def background(self, s):
+        if self.kb:  # prava fotografija, počasi se približuje
+            return self.kb.frame(s, self._T)
         f = self.bg.copy()
         layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         d = ImageDraw.Draw(layer)
@@ -584,6 +599,15 @@ class FunVideo(Base):
 
     def draw_prop(self, f, s, cy=620, scale=1.0):
         d = ImageDraw.Draw(f)
+        if self.prop_card is not None and self.prop in ("battery", "retro", "phone", "chat"):
+            k = self.prop_card
+            if scale != 1.0:
+                k = k.resize((int(k.width * scale), int(k.height * scale)), Image.LANCZOS)
+            k = k.rotate(math.sin(s * 1.3) * 3 - 2, expand=True, resample=Image.BICUBIC)
+            x, y = int(W / 2 - k.width / 2), int(cy - k.height / 2 + 6 * math.sin(s * 2))
+            zive_slike.senca(f, (x + 20, y + 20, x + k.width - 20, y + k.height - 20), radius=30)
+            f.alpha_composite(k, (x, y))
+            return ImageDraw.Draw(f)
         if self.prop == "battery":
             self.battery(d, W // 2, cy, s, scale)
         elif self.prop == "retro":
@@ -628,6 +652,7 @@ class FunVideo(Base):
                 idx += 1
 
     def frame(self, s: float, T: float) -> Image.Image:
+        self._T = T
         c1, c2, c3 = self.cuts(T)
         f = self.background(s)
         d = ImageDraw.Draw(f)
@@ -723,6 +748,7 @@ class FunVideo(Base):
             hw = int((W - 280) / 2 * p)
             d.rounded_rectangle([W // 2 - hw, y - 60, W // 2 + hw, y + 60], radius=60, fill=(230, 40, 55))
             d.text((W // 2, y), "mobitrgovina.com", font=font("Bold", 58), fill=(255, 255, 255), anchor="mm")
+        d = self.decor(f, s)
         self.footer(d, self.tx["foot"])
         return f.convert("RGB")
 

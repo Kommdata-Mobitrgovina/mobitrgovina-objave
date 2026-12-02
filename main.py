@@ -14,10 +14,25 @@ from pathlib import Path
 
 import music
 import obvestila
+import praznicno
 import social
 import tts
 import video
 import zabava
+import zive_slike
+
+
+def ozadje(tema: str, rnd: random.Random):
+    """Prava fotografija za ozadje: v prazničnem času praznična (lučke, smrečica, sneg …), sicer na temo."""
+    return zive_slike.fotografija("prazniki" if praznicno.aktivno() else tema, rnd)
+
+
+def viri_txt() -> str:
+    return ("\n--- fotografije (CC0 / javna last) ---\n" + "\n".join(zive_slike.viri)) if zive_slike.viri else ""
+
+
+def viri_kratko() -> str:
+    return ("\n📷 " + zive_slike.viri[-1][:160]) if zive_slike.viri else ""
 
 
 def main() -> int:
@@ -37,13 +52,24 @@ def main() -> int:
 
     if slot == "odkup":
         key = "odkup-" + datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        phones = [p for p in products if social.is_phone(p) and not social.describe(p)["used"]][:12]
+        # samo novejši telefoni (zadnjih ~5 let), različnih znamk; starejših aparatov v oglasu za odkup ne kažemo
+        phones = [p for p in products if social.is_recent_phone(p) and not social.describe(p)["used"]][:24]
+        if len(phones) < 3:
+            phones = [p for p in products if social.is_phone(p) and not social.describe(p)["used"]][:12]
+        rnd.shuffle(phones)
+        izbrani, znamke = [], set()
+        for p in phones:  # najprej različne znamke, nato dopolni
+            z = p["name"].split()[0].lower()
+            if z not in znamke and len(izbrani) < 3:
+                izbrani.append(p)
+                znamke.add(z)
+        izbrani += [p for p in phones if p not in izbrani][:3 - len(izbrani)]
         imgs = []
-        for p in rnd.sample(phones, min(3, len(phones))):
+        for p in izbrani:
             imgs += social.download_images(p, 1)
         text = social.buyback_caption(rnd)
-        script = rnd.choice(social.BUYBACK_SCRIPTS)
-        renderer = video.BuybackVideo(imgs)
+        script = social.buyback_script(rnd)
+        renderer = video.BuybackVideo(imgs, foto=ozadje("odkup", rnd))
         name = "Gotovinski odkup"
     else:
         p = social.pick(products, st, rnd)
@@ -54,7 +80,7 @@ def main() -> int:
         d = social.describe(p)
         text = social.caption(d, rnd)
         script = social.voice_script(d, rnd)
-        renderer = video.ProductVideo(d, social.download_images(p))
+        renderer = video.ProductVideo(d, social.download_images(p), foto=ozadje("splosno", rnd))
         name = f"{d['name']} – {d['price']} €"
 
     voice = tts.speak(script, out_dir / f"{key}.mp3")
@@ -62,11 +88,11 @@ def main() -> int:
     bed = music.make(out_dir / f"{key}.wav", max(9.0, seconds) + 0.5)
     mp4 = out_dir / f"{key}.mp4"
     video.render(renderer, mp4, seconds, music=bed, voice=voice[0] if voice else None)
-    mp4.with_suffix(".txt").write_text(f"{text}\n\n--- govor ---\n{script}\n--- slog: {renderer.tname} ---")
+    mp4.with_suffix(".txt").write_text(f"{text}\n\n--- govor ---\n{script}\n--- slog: {renderer.tname} ---{viri_txt()}")
     print(f"{slot} / {fmt}: {name}\nslog: {renderer.tname}\n\n{text}\n\nGovor: {script}\nVideo: {mp4}")
     if dry:
         print("DRY_RUN: nič objavljeno.")
-        obvestila.send(f"🧪 Preizkus ({slot}/{fmt}): {name} – video narejen, nič objavljeno.")
+        obvestila.send(f"🧪 Preizkus ({slot}/{fmt}): {name} – video narejen, nič objavljeno.{viri_kratko()}")
         return 0
 
     ok = False
@@ -83,7 +109,7 @@ def main() -> int:
             print(f"{label}: NAPAKA {e}", file=sys.stderr)
             results.append(f"❌ {label}: {str(e)[:150]}")
     vrsta = "Zgodba" if fmt == "story" else "Reel"
-    obvestila.send(f"{'📣' if ok else '⚠️'} {vrsta} – {name}\n" + "\n".join(results))
+    obvestila.send(f"{'📣' if ok else '⚠️'} {vrsta} – {name}\n" + "\n".join(results) + viri_kratko())
     if ok:
         st[key if fmt == "story" else f"{key}-reel"] = datetime.now(timezone.utc).isoformat()
         if fmt == "reel":
@@ -104,13 +130,14 @@ def tiktok(dry, st, products, rnd, out_dir) -> int:
     script = social.tiktok_script(d, spoken_hook, rnd)
     text = social.tiktok_caption(d, screen_hook, rnd)
     key = f"{p['id']}-tt"
-    renderer = video.ProductVideo(social.describe_en(d), social.download_images(p), en=True, hook=screen_hook)
+    renderer = video.ProductVideo(social.describe_en(d), social.download_images(p), en=True, hook=screen_hook,
+                                  foto=ozadje("splosno", rnd))
     voice = tts.speak(script, out_dir / f"{key}.mp3", en=True)
     seconds = (voice[1] + 1.8) if voice else 10.0
     bed = music.make(out_dir / f"{key}.wav", max(9.0, seconds) + 0.5)
     mp4 = out_dir / f"{key}.mp4"
     video.render(renderer, mp4, seconds, music=bed, voice=voice[0] if voice else None)
-    mp4.with_suffix(".txt").write_text(f"{text}\n\n--- voice ---\n{script}")
+    mp4.with_suffix(".txt").write_text(f"{text}\n\n--- voice ---\n{script}{viri_txt()}")
     print(f"tiktok: {d['name']}\n\n{text}\n\nVoice: {script}")
     head = ("🧪 Preizkus – " if dry else "") + "🎵 TikTok video je pripravljen. Objavi ga s telefona, besedilo je spodaj."
     if not obvestila.send_video(mp4, head):
@@ -139,8 +166,11 @@ def tiktok_zabava(dry, st, rnd, out_dir) -> int:
     seconds = (voice[1] + 2.6) if voice else 12.0
     bed = music.make(out_dir / f"{key}.wav", max(9.0, seconds) + 0.5)
     mp4 = out_dir / f"{key}.mp4"
-    video.render(zabava.FunVideo(it), mp4, seconds, music=bed, voice=voice[0] if voice else None)
-    mp4.with_suffix(".txt").write_text(f"{text}\n\n--- voice ---\n{script}")
+    foto = ozadje("splosno", rnd)
+    prop_foto = zive_slike.fotografija(it["prop"], rnd) if it.get("prop") in zabava.FOTO_PROPS else None
+    video.render(zabava.FunVideo(it, foto=foto, prop_foto=prop_foto), mp4, seconds, music=bed,
+                 voice=voice[0] if voice else None)
+    mp4.with_suffix(".txt").write_text(f"{text}\n\n--- voice ---\n{script}{viri_txt()}")
     print(f"tiktok zabava: {it['id']}\n\n{text}\n\nVoice: {script}")
     head = ("🧪 Preizkus – " if dry else "") + "🎵 TikTok video (zabava) je pripravljen. Besedilo je spodaj."
     if not obvestila.send_video(mp4, head):
@@ -169,8 +199,11 @@ def reel_zabava(dry, st, rnd, out_dir) -> int:
     seconds = (voice[1] + 2.6) if voice else 12.0
     bed = music.make(out_dir / f"{key}.wav", max(9.0, seconds) + 0.5)
     mp4 = out_dir / f"{key}.mp4"
-    video.render(zabava.FunVideo(it, lang="sl"), mp4, seconds, music=bed, voice=voice[0] if voice else None)
-    mp4.with_suffix(".txt").write_text(f"{text}\n\n--- govor ---\n{script}")
+    foto = ozadje("splosno", rnd)
+    prop_foto = zive_slike.fotografija(it["prop"], rnd) if it.get("prop") in zabava.FOTO_PROPS else None
+    video.render(zabava.FunVideo(it, lang="sl", foto=foto, prop_foto=prop_foto), mp4, seconds, music=bed,
+                 voice=voice[0] if voice else None)
+    mp4.with_suffix(".txt").write_text(f"{text}\n\n--- govor ---\n{script}{viri_txt()}")
     print(f"reel zabava: {it['id']}\n\n{text}\n\nGovor: {script}")
     if dry:
         print("DRY_RUN: nič objavljeno.")
@@ -185,7 +218,7 @@ def reel_zabava(dry, st, rnd, out_dir) -> int:
         except Exception as e:  # ena platforma ne sme ustaviti druge
             print(f"{label}: NAPAKA {e}", file=sys.stderr)
             results.append(f"❌ {label}: {str(e)[:150]}")
-    obvestila.send(f"{'🎉' if ok else '⚠️'} Zabaven Reel – {it['id']}\n" + "\n".join(results))
+    obvestila.send(f"{'🎉' if ok else '⚠️'} Zabaven Reel – {it['id']}\n" + "\n".join(results) + viri_kratko())
     if ok:
         st[key] = datetime.now(timezone.utc).isoformat()
         social.save_state(st)

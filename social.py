@@ -21,13 +21,15 @@ from pathlib import Path
 
 import requests
 
+import praznicno
+
 GRAPH = "https://graph.facebook.com/v24.0"
 STATE = Path(__file__).parent / "state" / "posted.json"
 REPOST_AFTER_DAYS = 21
 NEW_DAYS = 30
 ACCESSORIES_FROM = datetime(2026, 11, 19, tzinfo=timezone.utc)  # do takrat samo telefoni
 UA = {"User-Agent": "mobitrgovina-social/2.0"}
-BUYBACK_URL = "https://mobitrgovina.com/odkup-telefona/#wpcf7-f74566-p54597-o1"  # obrazec za odkup
+BUYBACK_URL = "https://mobitrgovina.com/odkup-telefona/"  # kalkulator odkupa (nadomestil je stari obrazec)
 
 
 # ---------------------------------------------------------------- WooCommerce
@@ -73,6 +75,17 @@ def save_state(st: dict):
 
 def is_phone(p: dict) -> bool:
     return any("APARAT" in c["name"].upper() for c in p.get("categories", []))
+
+
+# novejši telefoni (zadnjih ~5 let ali novejši) – samo ti se pokažejo v oglasih za odkup
+RECENT = re.compile(
+    r"(iPhone\s?(1[3-9]|2\d|Air)|Galaxy\s?(S2[1-9]|S3\d|Z\s?(Fold|Flip)\s?[3-9]|A(1[6-9]|2[5-9]|3[4-9]|5[3-9]))"
+    r"|Pixel\s?([6-9]|1\d)|Xiaomi\s?(1[3-9]|2\d)|Redmi\s?Note\s?(1[3-9]|2\d)|OnePlus\s?(1[1-9]|Nord\s?[4-9])"
+    r"|Honor\s?(Magic|[4-6]00)|Nothing\s?Phone|Motorola\s?Edge)", re.I)
+
+
+def is_recent_phone(p: dict) -> bool:
+    return is_phone(p) and bool(RECENT.search(p.get("name", "")))
 
 
 def _age_days(p: dict) -> float:
@@ -226,12 +239,16 @@ def caption(d: dict, rnd: random.Random) -> str:
                            f"{icon} Iščete {d['name']}? Imamo ga!"])
         price = f"💶 Cena: {_eur(d['price'])}"
     body = [head, price]
+    if praznicno.aktivno():
+        body.insert(1, praznicno.sl_vrstica(rnd))
     if d["chips"]:
         body += [""] + [f"✅ {c}" for c in d["chips"]]
     outro = rnd.choice(["📦 Dostava po vsej Sloveniji", "🚚 Hitra dostava po vsej Sloveniji",
                         "🏪 Ogled možen tudi v naši prodajalni"])
-    body += ["", f"🛒 Naroči: {d['url']}", outro, "",
-             f"#mobitrgovina #telefoni #mobitel{brand} #{kind} #slovenija"]
+    tags = f"#mobitrgovina #telefoni #mobitel{brand} #{kind} #slovenija"
+    if praznicno.aktivno():
+        tags += " " + praznicno.SL_TAGS
+    body += ["", f"🛒 Naroči: {d['url']}", outro, "", tags]
     return "\n".join(body)
 
 
@@ -241,10 +258,14 @@ def voice_script(d: dict, rnd: random.Random) -> str:
     if d["phone"]:
         intro = rnd.choice(["Novo v Mobitrgovini!", "Poglejte to ponudbo!", "Iščete nov telefon?",
                             "Pravkar prispelo!" if "NOVO" in d["tag"] else "Odlična priložnost!"])
+        if praznicno.aktivno() and rnd.random() < 0.6:
+            intro = rnd.choice(praznicno.SL_UVODI_TELEFON)
         cond = "Rabljen, lepo ohranjen in z garancijo." if d["used"] else "Nov aparat, z garancijo."
     else:
         intro = rnd.choice(["Potrebujete novo dodatno opremo?", "Za vaš telefon imamo tudi dodatke.",
                             "Odlična dodatna oprema po ugodni ceni!"])
+        if praznicno.aktivno() and rnd.random() < 0.6:
+            intro = rnd.choice(praznicno.SL_UVODI_DODATKI)
         cond = "Originalna kakovost, takoj na zalogi." if "original" in d["name"].lower() else "Takoj na zalogi."
     if d["discount"]:
         deal = rnd.choice([f"{name}. Zdaj samo {price}.",
@@ -261,30 +282,47 @@ def voice_script(d: dict, rnd: random.Random) -> str:
 BUYBACK_SCRIPTS = [
     "Imate doma star telefon, ki ga ne uporabljate več? V Mobitrgovini ga odkupimo za gotovino. "
     "Prinesite ga v našo prodajalno, strokovno ga pregledamo in vam takoj ponudimo odkupno ceno. "
-    "Lahko ga zamenjate tudi za novega. Več na mobitrgovina pika com.",
+    "Če ob tem pri nas kupite nov aparat, se odkupna cena zviša. Več na mobitrgovina pika com.",
     "Gotovinski odkup mobilnih telefonov in tablic! Pridite v Mobitrgovino, vaš aparat hitro ocenimo, "
-    "denar dobite takoj. Ali pa ga zamenjate po sistemu staro za novo. Mobitrgovina pika com.",
+    "denar dobite takoj. Ob nakupu aparata pri nas se odkupna cena zviša. Mobitrgovina pika com.",
     "Vaš stari telefon je vreden več, kot mislite. Odkupimo delujoče in nepoškodovane telefone in tablice. "
-    "Gotovina takoj ali menjava za nov aparat. Obiščite Mobitrgovino.",
-    "Bi radi prodali svoj telefon? Na mobitrgovina pika com izpolnite kratek obrazec za odkup, "
-    "mi pa vam pošljemo ponudbo. Gotovina ali menjava za nov aparat, hitro in pošteno.",
+    "Gotovina takoj, ob nakupu novega aparata pri nas pa se odkupna cena zviša. Obiščite Mobitrgovino.",
+    "Bi radi prodali svoj telefon? Na mobitrgovina pika com v nekaj korakih izračunate okvirno odkupno ceno "
+    "in nam pošljete povpraševanje. Gotovina ali menjava za nov aparat, ob nakupu pri nas se cena še zviša.",
+]
+
+BUYBACK_SCRIPTS_PRAZNIKI = [
+    "Pred prazniki je pravi čas, da star telefon spremenite v denar za darila. V Mobitrgovini odkupimo delujoče "
+    "telefone in tablice, gotovina takoj. Ob nakupu aparata pri nas se odkupna cena zviša. Mobitrgovina pika com.",
+    "Vam pod smrečico prihaja nov telefon? Starega prinesite k nam. Hitro ga ocenimo in plačamo v gotovini, "
+    "če pri nas kupite nov aparat, pa se odkupna cena zviša. Mobitrgovina pika com.",
 ]
 
 BUYBACK_CAPTIONS = [
     "💰 GOTOVINSKI ODKUP mobilnih telefonov in tablic!\n\nImate doma star telefon? Prinesite ga k nam – "
     "strokovno ga pregledamo in vam takoj ponudimo odkupno ceno.\n\n✅ Gotovina takoj\n✅ Ali menjava "
-    "»staro za novo«\n✅ Hitra in poštena ocena",
+    "»staro za novo«\n✅ Ob nakupu aparata pri nas se odkupna cena zviša\n✅ Hitra in poštena ocena",
     "📱➡️💶 Star telefon = gotovina!\n\nV Mobitrgovini odkupimo vaš telefon ali tablico. Izberete lahko "
-    "gotovinsko izplačilo ali menjavo za aparat iz naše ponudbe.\n\n✅ Strokovna ocena\n✅ Izplačilo takoj",
+    "gotovinsko izplačilo ali menjavo za aparat iz naše ponudbe. Ob nakupu aparata pri nas se odkupna cena "
+    "zviša.\n\n✅ Strokovna ocena\n✅ Izplačilo takoj",
     "🔄 Menjajte star telefon za novega – ali za gotovino!\n\nOdkupujemo delujoče in nepoškodovane "
-    "telefone in tablice.\n\n✅ Staro za novo\n✅ Novo za staro\n✅ Gotovinsko izplačilo",
+    "telefone in tablice.\n\n✅ Staro za novo – ob nakupu pri nas se odkupna cena zviša\n✅ Gotovinsko izplačilo",
 ]
 
 
+def buyback_script(rnd: random.Random) -> str:
+    if praznicno.aktivno() and rnd.random() < 0.6:
+        return rnd.choice(BUYBACK_SCRIPTS_PRAZNIKI)
+    return rnd.choice(BUYBACK_SCRIPTS)
+
+
 def buyback_caption(rnd: random.Random) -> str:
-    return (rnd.choice(BUYBACK_CAPTIONS) + "\n\nℹ️ Pogoji: aparat mora biti delujoč, nepoškodovan in ne sme biti "
-            f"zaklenjen (iCloud).\n📝 Izpolnite obrazec za odkup: {BUYBACK_URL}\n\n"
-            "#odkuptelefonov #gotovina #mobitrgovina #rabljenitelefoni #staroZaNovo #slovenija")
+    head = "🎄 Praznični odkup – star telefon spremenite v denar za darila.\n\n" if praznicno.aktivno() else ""
+    tags = "#odkuptelefonov #gotovina #mobitrgovina #rabljenitelefoni #staroZaNovo #slovenija"
+    if praznicno.aktivno():
+        tags += " #prazniki"
+    return (head + rnd.choice(BUYBACK_CAPTIONS) + "\n\nℹ️ Pogoji: aparat mora biti delujoč, nepoškodovan in ne sme "
+            f"biti zaklenjen (iCloud).\n🧮 Okvirno odkupno ceno izračunate na: {BUYBACK_URL}\n\n" + tags)
 
 
 def download_images(p: dict, n: int = 3) -> list[bytes]:
@@ -435,6 +473,8 @@ def tiktok_hook(d: dict, rnd: random.Random) -> tuple[str, str]:
         opts.append((f"-{d['discount']}% RIGHT NOW", f"{d['discount']} percent off, right now."))
     if d["used"]:
         opts.append(("FLAGSHIP FOR LESS", "Want a flagship without the flagship price?"))
+    if praznicno.aktivno():
+        opts += praznicno.EN_HOOKS * 2
     return rnd.choice(opts)
 
 
@@ -460,5 +500,9 @@ def tiktok_caption(d: dict, screen_hook: str, rnd: random.Random) -> str:
     tags = ["#phonedeals", "#smartphone", *[f"#{b}" for b in found], "#techtok",
             "#refurbished" if d["used"] else "#newphone", "#europe", "#fyp", "#mobitrgovina"]
     name = re.sub(r"\s+", " ", re.sub(r"\(.*?\)", " ", d["name"])).strip()
-    return "\n".join([first, f"{name} – {price}", "", f"🚚 EU shipping {EU_SHIPPING}",
-                      "✅ Warranty included", "🛒 mobitrgovina.com (link in bio)", "", " ".join(dict.fromkeys(tags))])
+    lines = [first, f"{name} – {price}", ""]
+    if praznicno.aktivno():
+        lines.append(praznicno.EN_LINE)
+        tags[1:1] = praznicno.EN_TAGS
+    return "\n".join(lines + [f"🚚 EU shipping {EU_SHIPPING}", "✅ Warranty included", "🛒 mobitrgovina.com (link in bio)",
+                              "", " ".join(dict.fromkeys(tags))])

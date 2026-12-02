@@ -12,6 +12,9 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+import praznicno
+import zive_slike
+
 W, H = 1080, 1920
 FPS = 30
 FONT_DIR = Path(__file__).parent / "fonts"
@@ -30,6 +33,9 @@ THEMES = {
                   accent=(255, 220, 0), head=(255, 255, 255), head_text=(180, 20, 35), card=(255, 255, 255),
                   chip=(255, 255, 255, 45), glow=(255, 120, 120)),
 }
+THEMES.update(praznicno.THEMES)
+THEMES.update(praznicno.FOTO_THEMES)
+OSNOVNI = ["svetla", "temna", "modra", "rdeca"]
 
 
 def font(weight: str, size: int) -> ImageFont.FreeTypeFont:
@@ -100,10 +106,24 @@ def cutout(raw: bytes, box: int) -> Image.Image:
 
 
 class Base:
-    def __init__(self, theme: str | None, rnd: random.Random):
+    def __init__(self, theme: str | None, rnd: random.Random, foto: Image.Image | None = None, moc: float = 1.0,
+                 blur: float = 0.0):
         self.rnd = rnd
-        self.tname = theme or rnd.choice(list(THEMES))
+        self.festive = praznicno.aktivno()
+        if theme is None:
+            if self.festive:
+                theme = rnd.choice(list(praznicno.THEMES))
+            elif foto is not None:
+                theme = rnd.choice(list(praznicno.FOTO_THEMES))
+            else:
+                theme = rnd.choice(OSNOVNI)
+        self.tname = theme
         self.t = THEMES[self.tname]
+        self.kb = None
+        if foto is not None:
+            self.kb = zive_slike.KenBurns(foto, W, H, rnd, tint=self.t["bottom"], moc=moc, blur=blur)
+        self.sneg = praznicno.Sneg(rnd, W, H) if self.festive else None
+        self.lucke = praznicno.Lucke(rnd, W, y=12) if self.festive else None
         self.bg = gradient(self.t["top"], self.t["bottom"]).convert("RGBA")
         if self.t["glow"]:
             glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -112,6 +132,21 @@ class Base:
             gd.ellipse([gx - 480, gy - 480, gx + 480, gy + 480], fill=self.t["glow"] + (70,))
             self.bg.alpha_composite(glow.filter(ImageFilter.GaussianBlur(160)))
         self.header_style = rnd.choice(["pill", "line"])
+
+    def ink_on_accent(self, legacy=(255, 255, 255)):
+        return self.t.get("on_accent", legacy)
+
+    def backdrop(self, s: float, T: float) -> Image.Image:
+        """Ozadje prizora: prava fotografija (počasen zoom) ali dosedanji barvni prelivi."""
+        return self.kb.frame(s, T) if self.kb else self.bg.copy()
+
+    def decor(self, frame: Image.Image, s: float) -> ImageDraw.ImageDraw:
+        """Praznični dodatki čez prizor: lučke na vrhu in rahel sneg."""
+        if self.lucke:
+            self.lucke.draw(frame, s)
+        if self.sneg:
+            self.sneg.draw(frame, s)
+        return ImageDraw.Draw(frame)
 
     def header(self, d):
         t = self.t
@@ -123,10 +158,13 @@ class Base:
             d.text((W - 70, 128), "mobitrgovina.com", font=font("Medium", 34), fill=t["sub"], anchor="rm")
             d.line([(70, 190), (W - 70, 190)], fill=t["accent"], width=5)
 
-    def place(self, frame, im, cx, cy, z=1.0, shadow=True):
+    def place(self, frame, im, cx, cy, z=1.0, shadow=True, card=False):
         w, h = int(im.width * z), int(im.height * z)
         imz = im.resize((w, h), Image.LANCZOS)
-        if shadow:
+        if card:
+            x0, y0 = cx - w / 2, cy - h / 2
+            zive_slike.senca(frame, (x0, y0, x0 + w, y0 + h))
+        elif shadow:
             sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
             ImageDraw.Draw(sh).ellipse([cx - w * 0.38, cy + h / 2 - 28, cx + w * 0.38, cy + h / 2 + 28],
                                        fill=(0, 0, 0, 70))
@@ -138,13 +176,19 @@ class Base:
 
 
 class ProductVideo(Base):
-    def __init__(self, p: dict, images: list[bytes], theme=None, seed=None, en=False, hook=None):
-        super().__init__(theme, random.Random(seed))
+    def __init__(self, p: dict, images: list[bytes], theme=None, seed=None, en=False, hook=None, foto=None):
+        super().__init__(theme, random.Random(seed), foto=foto, blur=4.0 if foto is not None else 0.0)
         self.p = p
         self.en = en
         self.hook = hook  # TikTok: velik napis v prvi sekundi
-        self.imgs = [cutout(b, 860) for b in images[:3]]
-        self.small = [cutout(b, 520) for b in images[:3]]
+        self.cards = self.kb is not None  # na fotografiji je izdelek na beli kartici
+        if self.cards:
+            rob = praznicno.GOLD if self.festive else None
+            self.imgs = [zive_slike.kartica(cutout(b, 700), border=rob) for b in images[:3]]
+            self.small = [zive_slike.kartica(cutout(b, 440), pad=36, border=rob, radius=38) for b in images[:3]]
+        else:
+            self.imgs = [cutout(b, 860) for b in images[:3]]
+            self.small = [cutout(b, 520) for b in images[:3]]
         self.mid_variant = self.rnd.choice(["chips", "split"])
 
     def tag(self, d, a):
@@ -156,15 +200,16 @@ class ProductVideo(Base):
         tw = d.textlength(label, font=f) + 70
         x = int(60 - (1 - ease(a)) * 420)
         d.rounded_rectangle([x, 230, x + tw, 318], radius=44, fill=t["accent"])
-        d.text((x + tw / 2, 274), label, font=f, fill=(255, 255, 255) if self.tname != "temna" else (12, 15, 22),
-               anchor="mm")
+        d.text((x + tw / 2, 274), label, font=f,
+               fill=self.ink_on_accent((255, 255, 255) if self.tname != "temna" else (12, 15, 22)), anchor="mm")
         if p.get("discount"):
             r = int(108 * ease(a))
             cx, cy = W - 170, 300
             d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=t["accent"])
             if a > 0.6:
                 d.text((cx, cy), f"-{p['discount']}%", font=font("Bold", 62),
-                       fill=(255, 255, 255) if self.tname != "temna" else (12, 15, 22), anchor="mm")
+                       fill=self.ink_on_accent((255, 255, 255) if self.tname != "temna" else (12, 15, 22)),
+                       anchor="mm")
 
     def name(self, d, a, y0=1390):
         if a <= 0:
@@ -230,20 +275,21 @@ class ProductVideo(Base):
         h = len(lines) * 112 + 90
         top = 1300 + int((1 - a) * 60)
         d.rounded_rectangle([70, top, W - 70, top + h], radius=46, fill=self.t["accent"])
-        ink = (12, 15, 22) if self.tname in ("temna", "rdeca") else (255, 255, 255)
+        ink = self.ink_on_accent((12, 15, 22) if self.tname in ("temna", "rdeca") else (255, 255, 255))
         for k, ln in enumerate(lines):
             d.text((W // 2, top + 45 + 56 + k * 112), ln, font=f, fill=ink, anchor="mm")
 
     def frame(self, s: float, T: float) -> Image.Image:
         c1, c2 = T * 0.36, T * 0.66
         hk = 1.6 if self.hook else 0.0
-        f = self.bg.copy()
+        f = self.backdrop(s, T)
         d = ImageDraw.Draw(f)
         self.header(d)
         n = len(self.imgs)
+        cd = self.cards
         if s < c1:
             if n:
-                self.place(f, self.imgs[0], W // 2, 850, 1 + 0.08 * s / c1)
+                self.place(f, self.imgs[0], W // 2, 850 if not cd else 820, 1 + 0.08 * s / c1, card=cd)
             d = ImageDraw.Draw(f)
             self.tag(d, s / 0.6)
             if self.hook and s < hk:
@@ -253,21 +299,23 @@ class ProductVideo(Base):
         elif s < c2:
             u = (s - c1) / (c2 - c1)
             if self.mid_variant == "split" and n:
-                self.place(f, self.small[1 % n], W // 2, 760, 1 + 0.06 * u)
+                self.place(f, self.small[1 % n], W // 2, 760 if not cd else 700, 1 + 0.06 * u, card=cd)
                 d = self.chips(f, ImageDraw.Draw(f), u)
             else:
                 if n:
-                    self.place(f, self.imgs[1 % n], W // 2, 850, 1.08 - 0.06 * u)
+                    self.place(f, self.imgs[1 % n], W // 2, 850 if not cd else 820, 1.08 - 0.06 * u, card=cd)
                 d = ImageDraw.Draw(f)
                 self.name(d, 1)
             self.tag(d, 1)
         else:
             u = (s - c2) / (T - c2)
             if n:
-                self.place(f, self.small[2 % n] if n > 2 else self.small[0], W // 2, 700, 1 + 0.06 * u)
+                self.place(f, self.small[2 % n] if n > 2 else self.small[0], W // 2, 700 if not cd else 690,
+                           1 + 0.06 * u, card=cd)
             d = ImageDraw.Draw(f)
             self.tag(d, 1)
             self.price(d, u / 0.22)
+        d = self.decor(f, s)
         self.footer(d, "EU shipping · Warranty" if self.en else "Dostava po vsej Sloveniji · Garancija")
         return f.convert("RGB")
 
@@ -282,17 +330,24 @@ class BuybackVideo(Base):
         ["Prinesite star aparat", "Hitra in poštena ocena", "Denar ali nov telefon"],
     ]
     HEADS = [("GOTOVINSKI", "ODKUP"), ("ODKUPIMO", "VAŠ TELEFON"), ("STAR TELEFON", "= GOTOVINA")]
+    HEADS_PRAZNIKI = [("PRAZNIČNI", "ODKUP"), ("STAR TELEFON", "= DENAR ZA DARILA")]
+    BONUS = ("Ob nakupu aparata pri nas", "se odkupna cena zviša.")
 
-    def __init__(self, images: list[bytes], theme=None, seed=None):
-        super().__init__(theme, random.Random(seed))
-        self.imgs = [cutout(b, 520) for b in images[:3]]
+    def __init__(self, images: list[bytes], theme=None, seed=None, foto=None):
+        super().__init__(theme, random.Random(seed), foto=foto, blur=3.0 if foto is not None else 0.0)
+        self.cards = self.kb is not None
+        if self.cards:  # pahljača novejših telefonov na belih karticah (kot na spletni strani)
+            rob = praznicno.GOLD if self.festive else (255, 255, 255)
+            self.imgs = [zive_slike.kartica(cutout(b, 360), pad=34, border=rob, radius=34) for b in images[:3]]
+        else:
+            self.imgs = [cutout(b, 520) for b in images[:3]]
         self.steps = self.rnd.choice(self.STEPS)
-        self.head = self.rnd.choice(self.HEADS)
+        self.head = self.rnd.choice(self.HEADS_PRAZNIKI if self.festive and self.rnd.random() < 0.6 else self.HEADS)
 
     def frame(self, s: float, T: float) -> Image.Image:
         t = self.t
         c1, c2 = T * 0.34, T * 0.70
-        f = self.bg.copy()
+        f = self.backdrop(s, T)
         d = ImageDraw.Draw(f)
         self.header(d)
         if s < c1:
@@ -304,7 +359,10 @@ class BuybackVideo(Base):
                     continue
                 x, y, rot = pos[i if len(self.imgs) > 1 else 2]
                 r = im.rotate(rot * a, expand=True, resample=Image.BICUBIC)
-                self.place(f, r, x, y + (1 - a) * 300, 0.9 + 0.1 * a)
+                if self.cards:  # kartice brez »elipse« pod izdelkom
+                    self.place(f, r, x, y + (1 - a) * 300, 0.9 + 0.1 * a, shadow=False)
+                else:
+                    self.place(f, r, x, y + (1 - a) * 300, 0.9 + 0.1 * a)
             d = ImageDraw.Draw(f)
             a = ease((s - 0.3) / 0.7)
             y = 1300 + int((1 - a) * 80)
@@ -323,7 +381,8 @@ class BuybackVideo(Base):
                 x = 110 + (1 - a) * -300
                 d.ellipse([x, y, x + 170, y + 170], fill=t["accent"])
                 d.text((x + 85, y + 85), str(i + 1), font=font("Bold", 92),
-                       fill=(12, 15, 22) if self.tname == "temna" else (255, 255, 255), anchor="mm")
+                       fill=self.ink_on_accent((12, 15, 22) if self.tname == "temna" else (255, 255, 255)),
+                       anchor="mm")
                 lines = wrap(d, txt, font("Bold", 56), int(W - x - 290), 2)
                 y0 = y + 85 - (len(lines) - 1) * 36
                 for k, ln in enumerate(lines):
@@ -334,15 +393,21 @@ class BuybackVideo(Base):
             top = int(520 + (1 - a) * 260)
             d.rounded_rectangle([60, top, W - 60, top + 900], radius=56, fill=(255, 255, 255))
             ink = (16, 32, 64)
-            d.text((W // 2, top + 130), "Staro za novo", font=font("Bold", 86), fill=ink, anchor="mm")
-            d.text((W // 2, top + 235), "ali gotovina na roko", font=font("Medium", 54), fill=(110, 118, 130),
+            d.text((W // 2, top + 120), "Staro za novo", font=font("Bold", 86), fill=ink, anchor="mm")
+            d.text((W // 2, top + 215), "ali gotovina na roko", font=font("Medium", 54), fill=(110, 118, 130),
                    anchor="mm")
-            for k, ln in enumerate(["Odkupujemo delujoče in", "nepoškodovane aparate"]):
-                d.text((W // 2, top + 380 + k * 64), ln, font=font("Regular", 46), fill=(110, 118, 130), anchor="mm")
-            y = top + 640
+            # menjava: samo »se zviša«, brez odstotkov (cena je okvirna)
+            bx = (255, 244, 214) if self.festive else (236, 242, 250)
+            d.rounded_rectangle([110, top + 290, W - 110, top + 460], radius=34, fill=bx)
+            for k, ln in enumerate(self.BONUS):
+                d.text((W // 2, top + 340 + k * 70), ln, font=font("Bold", 50), fill=ink, anchor="mm")
+            d.text((W // 2, top + 525), "Odkupujemo delujoče in nepoškodovane aparate", font=font("Regular", 33),
+                   fill=(110, 118, 130), anchor="mm")
+            y = top + 660
             d.rounded_rectangle([110, y - 62, W - 110, y + 62], radius=62, fill=(230, 40, 55))
             d.text((W // 2, y), "Pridite k nam!", font=font("Bold", 60), fill=(255, 255, 255), anchor="mm")
             d.text((W // 2, y + 140), "mobitrgovina.com/odkup-telefona", font=font("Bold", 44), fill=ink, anchor="mm")
+        d = self.decor(f, s)
         self.footer(d, "Hitro · Pošteno · Brez skrbi")
         return f.convert("RGB")
 
