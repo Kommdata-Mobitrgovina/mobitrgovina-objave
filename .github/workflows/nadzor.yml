@@ -1,0 +1,41 @@
+name: Nadzor strani
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # vsakih 5 minut (GitHub lahko zamakne za nekaj minut)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nadzor
+  cancel-in-progress: true
+
+jobs:
+  nadzor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            nadzor.py
+            state/telegram.json
+          sparse-checkout-cone-mode: false
+      - name: Prejšnje stanje
+        uses: actions/cache/restore@v4
+        with:
+          path: .nadzor
+          key: nadzor-${{ github.run_id }}
+          restore-keys: nadzor-
+      - name: Preveri stran
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+        run: python3 nadzor.py
+      - name: Shrani stanje
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .nadzor
+          key: nadzor-${{ github.run_id }}
