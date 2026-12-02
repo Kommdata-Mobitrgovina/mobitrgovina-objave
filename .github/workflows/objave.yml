@@ -59,6 +59,8 @@ jobs:
           FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          PRAZNICNO: ${{ vars.PRAZNICNO }}
+          ZIVE_SLIKE: ${{ vars.ZIVE_SLIKE }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '0' }}
           SLOT: ${{ github.event_name == 'workflow_dispatch' && inputs.slot || (github.event.schedule == '15 11 * * *' && 'odkup' || 'izdelek') }}
           FORMAT: ${{ github.event_name == 'workflow_dispatch' && inputs.format || (github.event.schedule == '45 16 * * 1,3,5' && 'reel' || (github.event.schedule == '5 16 * * *' && 'tiktok' || 'story')) }}
