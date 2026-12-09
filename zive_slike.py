@@ -25,7 +25,9 @@ MAX_BYTES = 18_000_000
 # teme iskanja (angleško, ker so tako opisane fotografije)
 TEME = {
     "prazniki": ["christmas lights bokeh", "christmas tree lights", "christmas ornaments", "wrapped gifts",
-                 "christmas market night", "snowy street night", "christmas decoration", "winter snow lights"],
+                 "christmas market night", "snowy street night", "christmas decoration", "winter snow lights",
+                 "christmas candles", "christmas wreath", "gingerbread cookies", "snowy forest",
+                 "christmas fireplace", "christmas presents tree", "advent candles", "snow covered village"],
     "splosno": ["city lights night", "bokeh lights", "smartphone on table", "modern shop interior",
                 "coffee table smartphone", "winter city street"],
     "odkup": ["smartphones on table", "smartphone in hand", "mobile phones", "hand holding phone"],

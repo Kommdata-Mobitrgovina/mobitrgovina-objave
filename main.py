@@ -20,6 +20,7 @@ import tts
 import video
 import zabava
 import zive_slike
+import zivi_posnetki
 
 
 def ozadje(tema: str, rnd: random.Random):
@@ -28,10 +29,15 @@ def ozadje(tema: str, rnd: random.Random):
 
 
 def viri_txt() -> str:
-    return ("\n--- fotografije (CC0 / javna last) ---\n" + "\n".join(zive_slike.viri)) if zive_slike.viri else ""
+    t = ("\n--- fotografije (CC0 / javna last) ---\n" + "\n".join(zive_slike.viri)) if zive_slike.viri else ""
+    if zivi_posnetki.viri:
+        t += "\n--- video posnetki v ozadju (Pexels) ---\n" + "\n".join(zivi_posnetki.viri)
+    return t
 
 
 def viri_kratko() -> str:
+    if zivi_posnetki.viri:
+        return "\n🎬 " + " · ".join(v.split(" (Pexels)")[0] for v in zivi_posnetki.viri)[:200]
     return ("\n📷 " + zive_slike.viri[-1][:160]) if zive_slike.viri else ""
 
 

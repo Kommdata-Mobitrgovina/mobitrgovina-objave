@@ -46,6 +46,12 @@ THEMES = {
     "zimska_noc": dict(top=(14, 22, 50), bottom=(30, 42, 84), text=(255, 255, 255), sub=(204, 214, 238),
                        accent=GOLD, head=(255, 255, 255), head_text=(14, 22, 50), card=(255, 255, 255),
                        chip=(255, 255, 255, 40), glow=(130, 165, 255), on_accent=(14, 22, 50)),
+    "zlata_noc": dict(top=(46, 26, 10), bottom=(20, 11, 5), text=(255, 255, 255), sub=(240, 224, 196),
+                      accent=GOLD, head=GOLD, head_text=(46, 26, 10), card=(255, 255, 255),
+                      chip=(255, 255, 255, 40), glow=(255, 190, 90), on_accent=(46, 26, 10)),
+    "snezna_modra": dict(top=(16, 50, 84), bottom=(8, 26, 48), text=(255, 255, 255), sub=(214, 232, 246),
+                         accent=(235, 45, 60), head=(255, 255, 255), head_text=(16, 50, 84), card=(255, 255, 255),
+                         chip=(255, 255, 255, 40), glow=(170, 215, 255), on_accent=(255, 255, 255)),
 }
 
 # vsi ostali (svetla) slogi imajo temno besedilo; ko je ozadje fotografija, potrebujemo svetlo besedilo

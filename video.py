@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 import praznicno
 import zive_slike
+import zivi_posnetki
 
 W, H = 1080, 1920
 FPS = 30
@@ -110,17 +111,23 @@ class Base:
                  blur: float = 0.0):
         self.rnd = rnd
         self.festive = praznicno.aktivno()
+        posnetki = zivi_posnetki.izberi(rnd, self.festive)
         if theme is None:
             if self.festive:
                 theme = rnd.choice(list(praznicno.THEMES))
-            elif foto is not None:
+            elif foto is not None or posnetki:
                 theme = rnd.choice(list(praznicno.FOTO_THEMES))
             else:
                 theme = rnd.choice(OSNOVNI)
         self.tname = theme
         self.t = THEMES[self.tname]
         self.kb = None
-        if foto is not None:
+        # ozadje: pravi video posnetki (v prazničnem času večinoma), sicer prava fotografija, sicer barvni preliv
+        if posnetki:
+            self.kb = zivi_posnetki.VideoOzadje(posnetki, W, H, rnd, tint=self.t["bottom"], moc=moc,
+                                                blur=min(blur, 2.5) if blur else 1.5)
+            self.kb.cuts_fn = self.cuts
+        elif foto is not None:
             self.kb = zive_slike.KenBurns(foto, W, H, rnd, tint=self.t["bottom"], moc=moc, blur=blur)
         self.sneg = praznicno.Sneg(rnd, W, H) if self.festive else None
         self.lucke = praznicno.Lucke(rnd, W, y=12) if self.festive else None
@@ -132,6 +139,9 @@ class Base:
             gd.ellipse([gx - 480, gy - 480, gx + 480, gy + 480], fill=self.t["glow"] + (70,))
             self.bg.alpha_composite(glow.filter(ImageFilter.GaussianBlur(160)))
         self.header_style = rnd.choice(["pill", "line"])
+
+    def cuts(self, T):
+        return [T / 3, 2 * T / 3]
 
     def ink_on_accent(self, legacy=(255, 255, 255)):
         return self.t.get("on_accent", legacy)
