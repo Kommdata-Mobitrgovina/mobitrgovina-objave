@@ -256,7 +256,7 @@ class ProductVideo(Base):
     def price(self, d, a):
         t, p = self.t, self.p
         e = ease(a)
-        top = int(1150 + (1 - e) * 320)
+        top = int(1000 + (1 - e) * 320)  # višje: spodnji del Reels/TikTok prekrije vmesnik aplikacije
         d.rounded_rectangle([60, top, W - 60, top + 580], radius=54, fill=(255, 255, 255))
         ink = (16, 32, 64)
         y = top + 95
