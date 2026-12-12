@@ -465,7 +465,8 @@ def caption_sl(item: dict, rnd: random.Random) -> str:
     tags = KIND_TAGS_SL[item["kind"]] + ["#telefon", "#mobitel", "#slovenija", "#mobitrgovina"]
     if praznicno.aktivno():
         tags += ["#prazniki"]
-    return "\n".join([first, "", ask, "", "📦 Telefoni z garancijo in dostavo po vsej Sloveniji: mobitrgovina.com",
+    return "\n".join([first, "", ask, "", "📦 Telefoni z garancijo in dostavo po vsej Sloveniji: https://mobitrgovina.com",
+                      "🔗 Povezava je v profilu",
                       "", " ".join(dict.fromkeys(tags))])
 
 
@@ -748,6 +749,8 @@ class FunVideo(Base):
             hw = int((W - 280) / 2 * p)
             d.rounded_rectangle([W // 2 - hw, y - 60, W // 2 + hw, y + 60], radius=60, fill=(230, 40, 55))
             d.text((W // 2, y), "mobitrgovina.com", font=font("Bold", 58), fill=(255, 255, 255), anchor="mm")
+            d.text((W // 2, y + 103), "Link in bio" if self.lang == "en" else "Povezava je v profilu",
+                   font=font("Medium", 36), fill=(110, 118, 130), anchor="mm")
         d = self.decor(f, s)
         self.footer(d, self.tx["foot"])
         return f.convert("RGB")

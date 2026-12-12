@@ -30,6 +30,7 @@ NEW_DAYS = 30
 ACCESSORIES_FROM = datetime(2026, 11, 19, tzinfo=timezone.utc)  # do takrat samo telefoni
 UA = {"User-Agent": "mobitrgovina-social/2.0"}
 BUYBACK_URL = "https://mobitrgovina.com/odkup-telefona/"  # kalkulator odkupa (nadomestil je stari obrazec)
+SHORT_HOST = "mobitrgovina.com"  # kratke povezave /i/ID (SL) in /e/ID (EN) preusmeri snippet na spletni strani
 
 
 # ---------------------------------------------------------------- WooCommerce
@@ -165,6 +166,7 @@ def describe(p: dict) -> dict:
         tag = "RABLJENO" if used else ("NOVO" if phone else "DODATKI")
     return {"name": clean(p["name"]), "price": price, "regular": reg, "discount": disc, "tag": tag,
             "info": info[:2], "chips": list(dict.fromkeys(chips))[:4], "url": p["permalink"], "used": used,
+            "id": p["id"], "link": f"{SHORT_HOST}/i/{p['id']}", "link_en": f"{SHORT_HOST}/e/{p['id']}",
             "short": sd, "phone": phone, "warranty": warranty}
 
 
@@ -248,7 +250,7 @@ def caption(d: dict, rnd: random.Random) -> str:
     tags = f"#mobitrgovina #telefoni #mobitel{brand} #{kind} #slovenija"
     if praznicno.aktivno():
         tags += " " + praznicno.SL_TAGS
-    body += ["", f"🛒 Naroči: {d['url']}", outro, "", tags]
+    body += ["", f"🛒 Naroči: https://{d['link']}", "🔗 Povezava je tudi v profilu", outro, "", tags]
     return "\n".join(body)
 
 
@@ -322,7 +324,8 @@ def buyback_caption(rnd: random.Random) -> str:
     if praznicno.aktivno():
         tags += " #prazniki"
     return (head + rnd.choice(BUYBACK_CAPTIONS) + "\n\nℹ️ Pogoji: aparat mora biti delujoč, nepoškodovan in ne sme "
-            f"biti zaklenjen (iCloud).\n🧮 Okvirno odkupno ceno izračunate na: {BUYBACK_URL}\n\n" + tags)
+            f"biti zaklenjen (iCloud).\n🧮 Okvirno odkupno ceno izračunate na: {BUYBACK_URL}\n🔗 Povezava je v profilu\n\n"
+            + tags)
 
 
 def download_images(p: dict, n: int = 3) -> list[bytes]:
@@ -444,7 +447,7 @@ def describe_en(d: dict) -> dict:
         chips.append("Warranty")
     chips = list(dict.fromkeys(chips))[:3] + [f"EU shipping {EU_SHIPPING}"]
     name = re.sub(r"\s+", " ", re.sub(r"\(.*?\)", " ", d["name"])).strip()
-    return {**d, "name": name, "tag": TAGS_EN.get(d["tag"], d["tag"]), "chips": chips,
+    return {**d, "name": name, "tag": TAGS_EN.get(d["tag"], d["tag"]), "chips": chips, "link": d["link_en"],
             "info": ["Pre-owned · tested" if d["used"] else "Brand new · sealed", "Ships across the EU"]}
 
 
@@ -504,5 +507,5 @@ def tiktok_caption(d: dict, screen_hook: str, rnd: random.Random) -> str:
     if praznicno.aktivno():
         lines.append(praznicno.EN_LINE)
         tags[1:1] = praznicno.EN_TAGS
-    return "\n".join(lines + [f"🚚 EU shipping {EU_SHIPPING}", "✅ Warranty included", "🛒 mobitrgovina.com (link in bio)",
+    return "\n".join(lines + [f"🚚 EU shipping {EU_SHIPPING}", "✅ Warranty included", f"🛒 {d['link_en']} (link in bio)",
                               "", " ".join(dict.fromkeys(tags))])

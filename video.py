@@ -272,8 +272,15 @@ class ProductVideo(Base):
         d.text((W // 2, y), fmt_price(p["price"], self.en), font=font("Bold", 150),
                fill=(230, 40, 55) if p.get("discount") else ink, anchor="mm")
         y += 175
+        # kratka povezava do izdelka (mobitrgovina.com/i/ID) – zgodbe in Reels ne dovolijo klikljive povezave
+        link = p.get("link") or "mobitrgovina.com"
+        size = 56
+        while size > 36 and d.textlength(link, font=font("Bold", size)) > W - 320 - 80:
+            size -= 2
         d.rounded_rectangle([160, y - 56, W - 160, y + 56], radius=56, fill=ink)
-        d.text((W // 2, y), "mobitrgovina.com", font=font("Bold", 56), fill=(255, 255, 255), anchor="mm")
+        d.text((W // 2, y), link, font=font("Bold", size), fill=(255, 255, 255), anchor="mm")
+        d.text((W // 2, y + 92), "Link in bio" if self.en else "Povezava je v profilu", font=font("Medium", 38),
+               fill=(110, 118, 130), anchor="mm")
 
     def hook_box(self, d, s):
         """Velik napis čez spodnji del zaslona v prvi sekundi in pol (TikTok hook)."""
@@ -417,6 +424,8 @@ class BuybackVideo(Base):
             d.rounded_rectangle([110, y - 62, W - 110, y + 62], radius=62, fill=(230, 40, 55))
             d.text((W // 2, y), "Pridite k nam!", font=font("Bold", 60), fill=(255, 255, 255), anchor="mm")
             d.text((W // 2, y + 140), "mobitrgovina.com/odkup-telefona", font=font("Bold", 44), fill=ink, anchor="mm")
+            d.text((W // 2, y + 196), "Povezava je v profilu", font=font("Medium", 34), fill=(110, 118, 130),
+                   anchor="mm")
         d = self.decor(f, s)
         self.footer(d, "Hitro · Pošteno · Brez skrbi")
         return f.convert("RGB")
