@@ -155,7 +155,10 @@ def main() -> int:
             vrstice = "\n".join(f"• {r['ime']}: {r['napaka']} ({r['cas']} s)" for r in slabi)
             traja = int((zdaj - zacetek) / 60)
             glava = "🚨 mobitrgovina.com NE DELUJE" if len(slabi) >= 3 else "⚠️ Del strani mobitrgovina.com ne deluje"
-            if zunaj and not zunaj["napaka"]:
+            if zunaj and not zunaj["napaka"] and zunaj["vse"] and zunaj["ok"] >= zunaj["vse"]:
+                potrditev = (f"Zunanje točke naslovnico dosežejo ({zunaj['ok']}/{zunaj['vse']}) – "
+                             "napaka je verjetno le na delu strani.")
+            elif zunaj and not zunaj["napaka"]:
                 potrditev = f"Potrjeno z zunanjih točk: stran dela le na {zunaj['ok']} od {zunaj['vse']}."
             else:
                 potrditev = "Zunanje preverjanje ni uspelo, zato javljam po lastnem preverjanju."
