@@ -16,8 +16,8 @@ permissions:
   actions: write   # za naročilo naslednjega zagona
 
 concurrency:
-  # preizkus teče ločeno in ne čaka na zanko
-  group: nadzor-${{ inputs.preizkus && 'preizkus' || 'zanka' }}
+  # preizkus teče ločeno in ne čaka na zanko; zanka ostane v skupini »nadzor« (ista kot prej)
+  group: ${{ inputs.preizkus && 'nadzor-preizkus' || 'nadzor' }}
   cancel-in-progress: false
 
 jobs:
@@ -35,11 +35,11 @@ jobs:
         if: ${{ inputs.preizkus }}
         run: python3 -u nadzor.py --preizkus
       - name: Naroči naslednji zagon (brez vrzeli med zagoni)
-        if: ${{ !inputs.preizkus }}
+        if: ${{ !inputs.preizkus && github.ref == 'refs/heads/main' }}
         env:
           GH_TOKEN: ${{ github.token }}
         # počaka v vrsti in začne takoj, ko ta konča (en čakajoči zagon največ)
-        run: gh workflow run nadzor.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" || echo "Naslednji zagon ni naročen – ujame ga urnik."
+        run: gh workflow run nadzor.yml --repo "$GITHUB_REPOSITORY" --ref main || echo "Naslednji zagon ni naročen – ujame ga urnik."
       - name: Prejšnje stanje
         if: ${{ !inputs.preizkus }}
         uses: actions/cache/restore@v4

@@ -4,9 +4,10 @@ Preveri naslovnico, trgovino, stran za odkup in podatke trgovine (Store API, mim
 Ob izpadu ali zelo počasnem odzivu pošlje Marku obvestilo na Telegram, ob ponovnem delovanju pa sporoči,
 koliko časa je trajal izpad. Samo branje – na strani ničesar ne spreminja.
 
-Izpad se javi šele, ko ga potrdijo tudi zunanje točke (check-host.net). Če zunanje točke stran dosežejo,
-ta GitHubov stroj pa ne (13. 12. 2026: blokiran IP stroja, stran je ves čas delala), alarma ni –
-zanka se konča, naslednji zagon pa teče na novem stroju z drugim IP.
+Ob napaki stran preveri še z zunanjih točk (check-host.net). Če ta GitHubov stroj ne doseže NOBENE strani
+(samo napake povezave), zunanje točke pa stran dosežejo (13. 12. 2026: blokiran IP stroja, stran je ves čas
+delala), alarma ni – zanka se konča, naslednji zagon teče na novem stroju. Vse ostale napake (HTTP 5xx, delni
+izpad, napaka potrdila, zunanje preverjanje ne uspe) javi kot prej.
 """
 from __future__ import annotations
 
@@ -138,16 +139,24 @@ def main() -> int:
     if slabi:  # preden javimo izpad: ali stran dosežejo tudi drugi?
         zunaj = zunanji_pregled()
         print(f"{ura} Zunanje točke: dela {zunaj['ok']}/{zunaj['vse']} {' '.join(zunaj['tocke'])} {zunaj['napaka']}", flush=True)
-        samo_mi = all(r["napaka"].startswith(("URLError", "TimeoutError", "timeout", "ConnectionRefused",
-                                              "ConnectionReset", "RemoteDisconnected", "OSError")) for r in slabi)
-        if zunaj["ok"] >= ZUNANJE_POTRDI and zunaj["slabo"] == 0 and samo_mi:
+        samo_mi = len(slabi) == len(rez) and all(  # blokiran stroj ne doseže NOBENE strani
+            r["napaka"].startswith(("URLError", "TimeoutError", "ConnectionRefused", "ConnectionReset",
+                                    "RemoteDisconnected", "OSError")) and "[SSL" not in r["napaka"] for r in slabi)
+        if not zunaj["napaka"] and zunaj["ok"] >= ZUNANJE_POTRDI + 1 and zunaj["slabo"] <= 1 and samo_mi:
             print(f"{ura} Stran dela, tega GitHubovega stroja pa ne spusti do nje (blokiran IP ali omrežje). "
                   "Brez alarma – zagon se konča, naslednji teče na novem stroju.", flush=True)
             st["zadnji"] = {"ura": ura, "blokiran_stroj": True}
+            st["blokirani_zapored"] = st.get("blokirani_zapored", 0) + 1
+            if st["blokirani_zapored"] == 3:  # enkratno obvestilo: več strojev zapored ne doseže strani
+                telegram("ℹ️ Nadzor: mobitrgovina.com zunanjim točkam dela, a že 3 GitHubovi stroji zapored strani ne "
+                         "dosežejo (verjetno požarni zid gostitelja blokira njihove IP). Stran je dosegljiva; "
+                         "nadzor jo ta čas preverja le prek zunanjih točk.")
             STANJE.parent.mkdir(exist_ok=True)
             STANJE.write_text(json.dumps(st, ensure_ascii=False))
             return 3
 
+    if not slabi:
+        st.pop("blokirani_zapored", None)
     if slabi:
         zacetek = st.get("izpad_od") or zdaj
         zadnje = st.get("zadnje_opozorilo", 0)
@@ -155,13 +164,15 @@ def main() -> int:
             vrstice = "\n".join(f"• {r['ime']}: {r['napaka']} ({r['cas']} s)" for r in slabi)
             traja = int((zdaj - zacetek) / 60)
             glava = "🚨 mobitrgovina.com NE DELUJE" if len(slabi) >= 3 else "⚠️ Del strani mobitrgovina.com ne deluje"
-            if zunaj and not zunaj["napaka"] and zunaj["vse"] and zunaj["ok"] >= zunaj["vse"]:
-                potrditev = (f"Zunanje točke naslovnico dosežejo ({zunaj['ok']}/{zunaj['vse']}) – "
-                             "napaka je verjetno le na delu strani.")
-            elif zunaj and not zunaj["napaka"]:
-                potrditev = f"Potrjeno z zunanjih točk: stran dela le na {zunaj['ok']} od {zunaj['vse']}."
-            else:
+            odg = (zunaj["ok"] + zunaj["slabo"]) if zunaj else 0
+            if not zunaj or zunaj["napaka"] or odg == 0:
                 potrditev = "Zunanje preverjanje ni uspelo, zato javljam po lastnem preverjanju."
+            elif zunaj["ok"] == 0:
+                potrditev = f"Potrjeno z zunanjih točk: naslovnica ne odgovarja nobeni od {odg}."
+            elif zunaj["ok"] < odg:
+                potrditev = f"Zunanje točke: naslovnica dela le na {zunaj['ok']} od {odg}."
+            else:
+                potrditev = f"Zunanje točke naslovnico dosežejo ({zunaj['ok']}/{odg})."
             telegram(f"{glava}{f' (že {traja} min)' if traja else ''}\n{vrstice}\nPreverjeno dvakrat v 20 s. {potrditev}")
             st["zadnje_opozorilo"] = zdaj
         st["izpad_od"] = zacetek
@@ -212,7 +223,8 @@ if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1 and sys.argv[1] == "--preizkus":  # samo preizkus zunanjega preverjanja, brez alarmov
         print(json.dumps(zunanji_pregled(), ensure_ascii=False))
-        print(json.dumps(zunanji_pregled("https://mobitrgovina.invalid/"), ensure_ascii=False))
+        time.sleep(90)  # check-host omejuje zaporedne zahtevke z istega IP (429)
+        print(json.dumps(zunanji_pregled("https://httpstat.us/503"), ensure_ascii=False))
         raise SystemExit(0)
     if len(sys.argv) > 2 and sys.argv[1] == "--zanka":
         raise SystemExit(zanka(float(sys.argv[2])))
