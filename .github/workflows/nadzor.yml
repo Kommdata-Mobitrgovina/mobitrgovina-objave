@@ -2,16 +2,22 @@ name: Nadzor strani
 
 on:
   schedule:
-    # En zagon teče ~1 uro in sam preverja stran vsakih 5 minut (GitHub kratke urnike zamika tudi za 2 uri).
-    # Urnik na 20 minut poskrbi, da naslednji zagon vedno čaka v vrsti in začne takoj, ko prejšnji konča.
+    # Rezerva: vsak zagon sam naroči naslednjega (spodaj), urnik pa ujame verigo, če se kdaj pretrga.
     - cron: "*/20 * * * *"
   workflow_dispatch:
+    inputs:
+      preizkus:
+        description: "Samo preizkus zunanjega preverjanja (brez zanke in brez alarmov)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  actions: write   # za naročilo naslednjega zagona
 
 concurrency:
-  group: nadzor
+  # preizkus teče ločeno in ne čaka na zanko
+  group: nadzor-${{ inputs.preizkus && 'preizkus' || 'zanka' }}
   cancel-in-progress: false
 
 jobs:
@@ -25,18 +31,29 @@ jobs:
             nadzor.py
             state/telegram.json
           sparse-checkout-cone-mode: false
+      - name: Preizkus zunanjega preverjanja
+        if: ${{ inputs.preizkus }}
+        run: python3 -u nadzor.py --preizkus
+      - name: Naroči naslednji zagon (brez vrzeli med zagoni)
+        if: ${{ !inputs.preizkus }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # počaka v vrsti in začne takoj, ko ta konča (en čakajoči zagon največ)
+        run: gh workflow run nadzor.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" || echo "Naslednji zagon ni naročen – ujame ga urnik."
       - name: Prejšnje stanje
+        if: ${{ !inputs.preizkus }}
         uses: actions/cache/restore@v4
         with:
           path: .nadzor
           key: nadzor-${{ github.run_id }}
           restore-keys: nadzor-
       - name: Preveri stran
+        if: ${{ !inputs.preizkus }}
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
         run: python3 -u nadzor.py --zanka 55
       - name: Shrani stanje
-        if: always()
+        if: ${{ always() && !inputs.preizkus }}
         uses: actions/cache/save@v4
         with:
           path: .nadzor

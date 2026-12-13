@@ -3,6 +3,10 @@
 Preveri naslovnico, trgovino, stran za odkup in podatke trgovine (Store API, mimo predpomnilnika).
 Ob izpadu ali zelo počasnem odzivu pošlje Marku obvestilo na Telegram, ob ponovnem delovanju pa sporoči,
 koliko časa je trajal izpad. Samo branje – na strani ničesar ne spreminja.
+
+Izpad se javi šele, ko ga potrdijo tudi zunanje točke (check-host.net). Če zunanje točke stran dosežejo,
+ta GitHubov stroj pa ne (13. 12. 2026: blokiran IP stroja, stran je ves čas delala), alarma ni –
+zanka se konča, naslednji zagon pa teče na novem stroju z drugim IP.
 """
 from __future__ import annotations
 
@@ -22,6 +26,50 @@ POCASI_S = 8.0            # odziv nad toliko sekund šteje kot počasen
 PONOVI_OPOZORILO_MIN = 30  # med izpadom ponovno opozori vsakih 30 minut
 NAPAKE = ("There has been a critical error", "kritična napaka", "Error establishing a database connection",
           "Fatal error", "Briefly unavailable for scheduled maintenance", "502 Bad Gateway", "504 Gateway")
+
+
+ZUNANJI_API = "https://check-host.net"
+ZUNANJE_TOCKE = 6          # koliko zunanjih točk vprašamo
+ZUNANJE_POTRDI = 2         # vsaj toliko točk mora stran doseči, da štejemo, da dela
+
+
+def zunanji_pregled(url: str = "https://mobitrgovina.com/") -> dict:
+    """Vpraša check-host.net, ali stran odgovarja z več točk. Vrne {'ok': n, 'slabo': n, 'vse': n, 'napaka': str}."""
+    rez = {"ok": 0, "slabo": 0, "vse": 0, "napaka": "", "tocke": []}
+    try:
+        q = urllib.parse.urlencode({"host": url, "max_nodes": ZUNANJE_TOCKE})
+        req = urllib.request.Request(f"{ZUNANJI_API}/check-http?{q}", headers={"Accept": "application/json", "User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            zah = json.loads(r.read().decode())
+        rid = zah.get("request_id")
+        if not rid:
+            rez["napaka"] = "brez request_id"
+            return rez
+        tocke = zah.get("nodes") or {}
+        rez["vse"] = len(tocke)
+        for _ in range(8):  # rezultati prihajajo postopoma, največ ~40 s
+            time.sleep(5)
+            req = urllib.request.Request(f"{ZUNANJI_API}/check-result/{rid}", headers={"Accept": "application/json", "User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                res = json.loads(r.read().decode())
+            ok = slabo = 0
+            opis = []
+            for tocka, vnos in (res or {}).items():
+                if not vnos or not isinstance(vnos, list) or not vnos[0]:
+                    continue  # še preverja
+                v = vnos[0]
+                koda = str(v[3]) if len(v) > 3 and v[3] is not None else ""
+                dela = v[0] == 1 and koda.startswith(("2", "3"))
+                ok += dela
+                slabo += not dela
+                drzava = (tocke.get(tocka) or ["?"])[0]
+                opis.append(f"{drzava}:{koda or 'x'}")
+            rez.update(ok=ok, slabo=slabo, tocke=opis)
+            if ok + slabo >= rez["vse"] or ok >= ZUNANJE_POTRDI + 1:
+                break
+    except Exception as e:  # zunanji servis ni dosegljiv – raje javimo izpad kot nič
+        rez["napaka"] = type(e).__name__ + ": " + str(e)[:80]
+    return rez
 
 
 def preveri_vse() -> list[dict]:
@@ -86,6 +134,20 @@ def main() -> int:
     for r in rez:
         print(f"{ura} {'OK ' if r['ok'] else 'NAPAKA'} {r['cas']:>6.2f} s  {r['ime']}  {r['napaka']}", flush=True)
 
+    zunaj = None
+    if slabi:  # preden javimo izpad: ali stran dosežejo tudi drugi?
+        zunaj = zunanji_pregled()
+        print(f"{ura} Zunanje točke: dela {zunaj['ok']}/{zunaj['vse']} {' '.join(zunaj['tocke'])} {zunaj['napaka']}", flush=True)
+        samo_mi = all(r["napaka"].startswith(("URLError", "TimeoutError", "timeout", "ConnectionRefused",
+                                              "ConnectionReset", "RemoteDisconnected", "OSError")) for r in slabi)
+        if zunaj["ok"] >= ZUNANJE_POTRDI and zunaj["slabo"] == 0 and samo_mi:
+            print(f"{ura} Stran dela, tega GitHubovega stroja pa ne spusti do nje (blokiran IP ali omrežje). "
+                  "Brez alarma – zagon se konča, naslednji teče na novem stroju.", flush=True)
+            st["zadnji"] = {"ura": ura, "blokiran_stroj": True}
+            STANJE.parent.mkdir(exist_ok=True)
+            STANJE.write_text(json.dumps(st, ensure_ascii=False))
+            return 3
+
     if slabi:
         zacetek = st.get("izpad_od") or zdaj
         zadnje = st.get("zadnje_opozorilo", 0)
@@ -93,7 +155,11 @@ def main() -> int:
             vrstice = "\n".join(f"• {r['ime']}: {r['napaka']} ({r['cas']} s)" for r in slabi)
             traja = int((zdaj - zacetek) / 60)
             glava = "🚨 mobitrgovina.com NE DELUJE" if len(slabi) >= 3 else "⚠️ Del strani mobitrgovina.com ne deluje"
-            telegram(f"{glava}{f' (že {traja} min)' if traja else ''}\n{vrstice}\nPreverjeno dvakrat v 20 s.")
+            if zunaj and not zunaj["napaka"]:
+                potrditev = f"Potrjeno z zunanjih točk: stran dela le na {zunaj['ok']} od {zunaj['vse']}."
+            else:
+                potrditev = "Zunanje preverjanje ni uspelo, zato javljam po lastnem preverjanju."
+            telegram(f"{glava}{f' (že {traja} min)' if traja else ''}\n{vrstice}\nPreverjeno dvakrat v 20 s. {potrditev}")
             st["zadnje_opozorilo"] = zdaj
         st["izpad_od"] = zacetek
     else:
@@ -128,7 +194,8 @@ def zanka(minut: float, presledek_s: int = 300) -> int:
     while True:
         zacetek = time.monotonic()
         try:
-            main()
+            if main() == 3:  # ta stroj ne doseže strani, drugi jo: zamenjaj stroj (nov zagon = nov IP)
+                return 0
         except Exception as e:  # en ponesrečen pregled ne sme ustaviti nadzora
             print(f"Pregled ni uspel: {type(e).__name__}: {e}", flush=True)
         print("-" * 40, flush=True)
@@ -140,6 +207,10 @@ def zanka(minut: float, presledek_s: int = 300) -> int:
 
 if __name__ == "__main__":
     import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "--preizkus":  # samo preizkus zunanjega preverjanja, brez alarmov
+        print(json.dumps(zunanji_pregled(), ensure_ascii=False))
+        print(json.dumps(zunanji_pregled("https://mobitrgovina.invalid/"), ensure_ascii=False))
+        raise SystemExit(0)
     if len(sys.argv) > 2 and sys.argv[1] == "--zanka":
         raise SystemExit(zanka(float(sys.argv[2])))
     raise SystemExit(main())
