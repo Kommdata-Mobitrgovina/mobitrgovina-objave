@@ -35,6 +35,7 @@ THEMES = {
                   chip=(255, 255, 255, 45), glow=(255, 120, 120)),
 }
 THEMES.update(praznicno.THEMES)
+THEMES.update(praznicno.NOVI_THEMES)
 THEMES.update(praznicno.FOTO_THEMES)
 OSNOVNI = ["svetla", "temna", "modra", "rdeca"]
 
@@ -114,7 +115,8 @@ class Base:
         posnetki = zivi_posnetki.izberi(rnd, self.festive)
         if theme is None:
             if self.festive:
-                theme = rnd.choice(list(praznicno.THEMES))
+                # od 18. 12. 2026: polovica objav v novem videzu 2027, polovica božična
+                theme = rnd.choice(list(praznicno.NOVI_THEMES) if rnd.random() < 0.5 else list(praznicno.THEMES))
             elif foto is not None or posnetki:
                 theme = rnd.choice(list(praznicno.FOTO_THEMES))
             else:

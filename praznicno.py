@@ -54,6 +54,22 @@ THEMES = {
                          chip=(255, 255, 255, 40), glow=(170, 215, 255), on_accent=(255, 255, 255)),
 }
 
+# Nov videz 2027 (18. 12. 2026): svežejše barve namesto samih rdeče-zelenih božičnih; mešajo se z božičnimi
+NOVI_THEMES = {
+    "leto2027_neon": dict(top=(12, 10, 34), bottom=(44, 18, 84), text=(255, 255, 255), sub=(214, 208, 244),
+                          accent=(190, 255, 70), head=(190, 255, 70), head_text=(12, 10, 34), card=(255, 255, 255),
+                          chip=(255, 255, 255, 40), glow=(150, 90, 255), on_accent=(12, 10, 34)),
+    "leto2027_koral": dict(top=(255, 122, 92), bottom=(214, 52, 98), text=(255, 255, 255), sub=(255, 232, 224),
+                           accent=(255, 240, 150), head=(255, 255, 255), head_text=(190, 40, 84), card=(255, 255, 255),
+                           chip=(255, 255, 255, 50), glow=(255, 214, 160), on_accent=(120, 20, 56)),
+    "leto2027_mint": dict(top=(8, 52, 58), bottom=(4, 26, 34), text=(255, 255, 255), sub=(200, 236, 232),
+                          accent=(255, 112, 84), head=(255, 112, 84), head_text=(255, 255, 255), card=(255, 255, 255),
+                          chip=(255, 255, 255, 40), glow=(80, 230, 200), on_accent=(255, 255, 255)),
+    "leto2027_srebro": dict(top=(26, 30, 44), bottom=(8, 10, 18), text=(255, 255, 255), sub=(196, 204, 220),
+                            accent=(120, 210, 255), head=(230, 236, 246), head_text=(14, 18, 30), card=(255, 255, 255),
+                            chip=(255, 255, 255, 36), glow=(120, 210, 255), on_accent=(8, 10, 18)),
+}
+
 # vsi ostali (svetla) slogi imajo temno besedilo; ko je ozadje fotografija, potrebujemo svetlo besedilo
 FOTO_THEMES = {
     "foto_temna": dict(top=(10, 12, 18), bottom=(10, 12, 18), text=(255, 255, 255), sub=(222, 226, 234),
