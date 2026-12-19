@@ -157,6 +157,18 @@ def main() -> int:
 
     if not slabi:
         st.pop("blokirani_zapored", None)
+    # 19. 12. 2026: ta stroj ne doseže NOBENE strani, zunanje preverjanje pa ne odgovori (check-host napaka ali 0 odgovorov).
+    # Prvič brez alarma zamenjaj stroj (nov zagon = nov IP); alarm šele, če tudi naslednji stroj ne doseže strani.
+    if slabi and zunaj is not None and samo_mi and (zunaj["napaka"] or zunaj["ok"] + zunaj["slabo"] == 0):
+        st["nepotrjeni_zapored"] = st.get("nepotrjeni_zapored", 0) + 1
+        if st["nepotrjeni_zapored"] < 2:
+            print(f"{ura} Ta stroj ne doseže strani, zunanje preverjanje ni odgovorilo. Brez alarma – menjam stroj.", flush=True)
+            st["zadnji"] = {"ura": ura, "nepotrjen_stroj": True}
+            STANJE.parent.mkdir(exist_ok=True)
+            STANJE.write_text(json.dumps(st, ensure_ascii=False))
+            return 3
+    elif not slabi:
+        st.pop("nepotrjeni_zapored", None)
     if slabi:
         zacetek = st.get("izpad_od") or zdaj
         zadnje = st.get("zadnje_opozorilo", 0)
