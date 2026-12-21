@@ -2,7 +2,7 @@
 
 Preveri naslovnico, trgovino, stran za odkup in podatke trgovine (Store API, mimo predpomnilnika).
 Ob izpadu ali zelo počasnem odzivu pošlje Marku obvestilo na Telegram, ob ponovnem delovanju pa sporoči,
-koliko časa je trajal izpad. Samo branje – na strani ničesar ne spreminja.
+koliko časa je trajal izpad. Ob potrjeni napaki trgovina počisti predpomnjene strani (snippet MT Samopopravilo); drugega na strani ne spreminja.
 Ob terminih sproži objave (objave.yml), ker GitHub svoje urnike zamika za več ur.
 Vsakih 30 minut kot gost na telefonu preveri tudi nakup do blagajne (košarica gosta, brez oddaje naročila).
 
@@ -191,6 +191,25 @@ def preveri_nakup() -> list[dict]:
     return rez
 
 
+POPRAVILO_VSAKIH_S = 30 * 60
+
+
+def popravilo() -> dict | None:
+    """Trgovina počisti predpomnjene strani in vrne zadnje spremenjene snippete. None, če klic ne uspe."""
+    k, s = os.environ.get("WC_KEY"), os.environ.get("WC_SECRET")
+    if not k or not s:
+        return None
+    try:
+        q = urllib.parse.urlencode({"consumer_key": k, "consumer_secret": s, "t": int(time.time())})
+        req = urllib.request.Request(f"https://mobitrgovina.com/wp-json/wc-mt/v1/popravilo?{q}",
+                                     headers={"User-Agent": UA, "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.loads(r.read().decode())
+    except Exception as e:  # brez podrobnosti: naslov vsebuje ključ
+        print(f"Samopopravilo ni uspelo: {type(e).__name__}", flush=True)
+        return None
+
+
 def preveri(ime: str, url: str, oznaka: str) -> dict:
     t0 = time.monotonic()
     koda, telo, napaka = 0, "", ""
@@ -238,6 +257,18 @@ def main() -> int:
     if not all(r["ok"] for r in rez):          # napaka? počakaj in preveri še enkrat, da ni bil samo trenutni zastoj
         time.sleep(20)
         rez = pregled()
+    popr = None
+    # Potrjena napaka in stran odgovarja (ni le nedosegljiv stroj): počisti predpomnilnik in preveri še enkrat.
+    if any(not r["ok"] and r["koda"] for r in rez) and zdaj - st.get("popravilo_cas", 0) >= POPRAVILO_VSAKIH_S:
+        st["popravilo_cas"] = zdaj
+        prej = [r["ime"] for r in rez if not r["ok"]]
+        popr = popravilo()
+        if popr and popr.get("pocisceno"):
+            time.sleep(15)
+            rez = pregled()
+            if all(r["ok"] for r in rez) and not st.get("izpad_od"):
+                telegram("🔧 mobitrgovina.com: napaka odpravljena samodejno (počiščen predpomnilnik).\nPrej ni delovalo: "
+                         + ", ".join(prej))
     if nakup:
         st["nakup_cas"] = zdaj
         st["nakup_napaka"] = any(not r["ok"] and r["ime"].startswith("Nakup") for r in rez)
@@ -287,6 +318,10 @@ def main() -> int:
         if not st.get("izpad_od") or zdaj - zadnje >= PONOVI_OPOZORILO_MIN * 60:
             vrstice = "\n".join(f"• {r['ime']}: {r['napaka']} ({r['cas']} s)" for r in slabi)
             traja = int((zdaj - zacetek) / 60)
+            dodatek = ""
+            if popr:
+                dodatek = ("\nPočistil sem predpomnilnik, ni pomagalo." if popr.get("pocisceno") else "") \
+                    + "\nZadnje spremembe kode: " + "; ".join(popr.get("snippeti") or ["ni podatka"])
             samo_nakup = all(r["ime"].startswith("Nakup") for r in slabi)
             glava = "🛒 mobitrgovina.com: NAKUP NE DELUJE, stran sicer dela" if samo_nakup else \
                 "🚨 mobitrgovina.com NE DELUJE" if len(slabi) >= 3 else "⚠️ Del strani mobitrgovina.com ne deluje"
@@ -299,7 +334,7 @@ def main() -> int:
                 potrditev = f"Zunanje točke: naslovnica dela le na {zunaj['ok']} od {odg}."
             else:
                 potrditev = f"Zunanje točke naslovnico dosežejo ({zunaj['ok']}/{odg})."
-            telegram(f"{glava}{f' (že {traja} min)' if traja else ''}\n{vrstice}\nPreverjeno dvakrat v 20 s. {potrditev}")
+            telegram(f"{glava}{f' (že {traja} min)' if traja else ''}\n{vrstice}\nPreverjeno dvakrat v 20 s. {potrditev}{dodatek}")
             st["zadnje_opozorilo"] = zdaj
         st["izpad_od"] = zacetek
     else:
