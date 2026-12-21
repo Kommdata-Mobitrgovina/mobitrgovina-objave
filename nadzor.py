@@ -3,6 +3,7 @@
 Preveri naslovnico, trgovino, stran za odkup in podatke trgovine (Store API, mimo predpomnilnika).
 Ob izpadu ali zelo počasnem odzivu pošlje Marku obvestilo na Telegram, ob ponovnem delovanju pa sporoči,
 koliko časa je trajal izpad. Samo branje – na strani ničesar ne spreminja.
+Vsakih 30 minut kot gost na telefonu preveri tudi nakup do blagajne (košarica gosta, brez oddaje naročila).
 
 Ob napaki stran preveri še z zunanjih točk (check-host.net). Če ta GitHubov stroj ne doseže NOBENE strani
 (samo napake povezave), zunanje točke pa stran dosežejo (13. 12. 2026: blokiran IP stroja, stran je ves čas
@@ -84,6 +85,110 @@ def preveri_vse() -> list[dict]:
     ]
 
 
+NAKUP_VSAKIH_S = 30 * 60   # nakupno pot preveri vsakih 30 minut (med napako pa ob vsakem pregledu)
+UA_TELEFON = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+              "Version/18.0 Mobile/15E148 Safari/604.1 mobitrgovina-nadzor/1.0")
+API = "https://mobitrgovina.com/?rest_route=/wc/store/v1"
+
+
+def _klic(url: str, telo: dict | None = None, glave: dict | None = None):
+    """En zahtevek kot gost na telefonu. Vrne (koda, glave, besedilo)."""
+    req = urllib.request.Request(url, data=json.dumps(telo).encode() if telo is not None else None,
+                                 headers={"User-Agent": UA_TELEFON, "Accept": "application/json,text/html",
+                                          **({"Content-Type": "application/json"} if telo is not None else {}),
+                                          **(glave or {})})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.status, r.headers, r.read(3_000_000).decode("utf-8", "replace")
+
+
+def preveri_nakup() -> list[dict]:
+    """Pot kupca do blagajne: izdelek, košarica, dodaj v košarico, plačilni načini, blagajna. Naročila NE odda."""
+    rez: list[dict] = []
+    ts = int(time.time())
+
+    def korak(ime: str, url: str, delo):
+        """Izvede korak in ga zapiše; vrne rezultat ali None ob napaki."""
+        t0, koda, napaka, izid = time.monotonic(), 0, "", None
+        try:
+            koda, izid = delo()
+        except urllib.error.HTTPError as e:
+            koda, napaka = e.code, f"HTTP {e.code}"
+        except ValueError as e:  # nepravilen JSON ali manjkajoča vsebina
+            koda, napaka = 200, str(e)[:120] or "nepričakovan odgovor"
+        except Exception as e:
+            napaka = type(e).__name__ + ": " + str(e)[:120]
+        rez.append({"ime": ime, "url": url.split("?")[0], "ok": not napaka, "koda": koda,
+                    "cas": round(time.monotonic() - t0, 2), "napaka": napaka})
+        return None if napaka else izid
+
+    def stran(url: str, oznaka: str):
+        koda, _, t = _klic(url)
+        najdena = next((n for n in NAPAKE if n in t), "")
+        if najdena or oznaka not in t:
+            raise ValueError(f"na strani: »{najdena}«" if najdena else "manjka pričakovana vsebina")
+        return koda, True
+
+    def seznam():
+        koda, _, t = _klic(f"{API}/products&stock_status=instock&type=simple&per_page=10&nadzor={ts}")
+        izd = [p for p in json.loads(t) if p.get("is_purchasable") and p.get("is_in_stock")]
+        if not izd:
+            raise ValueError("noben izdelek ni na voljo za nakup")
+        return koda, izd
+
+    izdelki = korak("Nakup: izdelki na zalogi", API, seznam)
+    if izdelki is None:
+        return rez
+    korak("Nakup: stran izdelka (telefon)", izdelki[0]["permalink"],
+          lambda: stran(izdelki[0]["permalink"], "single_add_to_cart_button"))
+    korak("Nakup: stran košarice (telefon)", "https://mobitrgovina.com/kosarica/",
+          lambda: stran(f"https://mobitrgovina.com/kosarica/?nadzor={ts}", "woocommerce-cart"))
+
+    def kosarica():
+        koda, g, _ = _klic(f"{API}/cart&nadzor={ts}")
+        if not g.get("Cart-Token") or not g.get("Nonce"):
+            raise ValueError("košarica ne vrne ključa gosta")
+        return koda, {"Cart-Token": g["Cart-Token"], "Nonce": g["Nonce"]}
+
+    glave = korak("Nakup: košarica gosta", API, kosarica)
+    if glave is None:
+        return rez
+
+    def dodaj():
+        zadnja: Exception | None = None
+        for p in izdelki[:3]:  # en izdelek je lahko pravkar razprodan; napaka šele, če ne gre noben od treh
+            try:
+                koda, _, t = _klic(f"{API}/cart/add-item", {"id": p["id"], "quantity": 1}, glave)
+                k = json.loads(t)
+                if k.get("items_count", 0) < 1:
+                    raise ValueError("košarica je po dodajanju prazna")
+                return koda, k
+            except (urllib.error.HTTPError, ValueError) as e:
+                zadnja = e
+        raise zadnja
+
+    kos = korak("Nakup: dodaj v košarico", API, dodaj)
+    if kos is None:
+        return rez
+
+    def placila():
+        if not kos.get("payment_methods"):
+            raise ValueError("na blagajni ni nobenega plačilnega načina")
+        if int((kos.get("totals") or {}).get("total_price") or 0) <= 0:
+            raise ValueError("znesek košarice je 0")
+        return 200, True
+
+    korak("Nakup: plačilni načini", API, placila)
+
+    def blagajna():  # samo branje blagajne, brez oddaje
+        koda, _, t = _klic(f"{API}/checkout&nadzor={ts}", None, glave)
+        if "order_id" not in json.loads(t):
+            raise ValueError("blagajna ne vrne naročila")
+        return koda, True
+
+    korak("Nakup: blagajna", API, blagajna)
+    return rez
+
+
 def preveri(ime: str, url: str, oznaka: str) -> dict:
     t0 = time.monotonic()
     koda, telo, napaka = 0, "", ""
@@ -125,10 +230,15 @@ def telegram(besedilo: str) -> None:
 def main() -> int:
     zdaj = time.time()
     st = json.loads(STANJE.read_text()) if STANJE.exists() else {}
-    rez = preveri_vse()
+    nakup = zdaj - st.get("nakup_cas", 0) >= NAKUP_VSAKIH_S or bool(st.get("nakup_napaka"))
+    pregled = (lambda: preveri_vse() + preveri_nakup()) if nakup else preveri_vse
+    rez = pregled()
     if not all(r["ok"] for r in rez):          # napaka? počakaj in preveri še enkrat, da ni bil samo trenutni zastoj
         time.sleep(20)
-        rez = preveri_vse()
+        rez = pregled()
+    if nakup:
+        st["nakup_cas"] = zdaj
+        st["nakup_napaka"] = any(not r["ok"] and r["ime"].startswith("Nakup") for r in rez)
     slabi = [r for r in rez if not r["ok"]]
     pocasni = [r for r in rez if r["ok"] and r["cas"] > POCASI_S]
     ura = datetime.now(timezone.utc).astimezone().strftime("%H:%M")
@@ -175,7 +285,9 @@ def main() -> int:
         if not st.get("izpad_od") or zdaj - zadnje >= PONOVI_OPOZORILO_MIN * 60:
             vrstice = "\n".join(f"• {r['ime']}: {r['napaka']} ({r['cas']} s)" for r in slabi)
             traja = int((zdaj - zacetek) / 60)
-            glava = "🚨 mobitrgovina.com NE DELUJE" if len(slabi) >= 3 else "⚠️ Del strani mobitrgovina.com ne deluje"
+            samo_nakup = all(r["ime"].startswith("Nakup") for r in slabi)
+            glava = "🛒 mobitrgovina.com: NAKUP NE DELUJE, stran sicer dela" if samo_nakup else \
+                "🚨 mobitrgovina.com NE DELUJE" if len(slabi) >= 3 else "⚠️ Del strani mobitrgovina.com ne deluje"
             odg = (zunaj["ok"] + zunaj["slabo"]) if zunaj else 0
             if not zunaj or zunaj["napaka"] or odg == 0:
                 potrditev = "Zunanje preverjanje ni uspelo, zato javljam po lastnem preverjanju."
