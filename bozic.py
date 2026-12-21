@@ -1,4 +1,4 @@
-"""Božični oglasi 21.–24. 12. 2026 ob 18:15 (Mark, 21. 12.): vnaprej narejen video namesto običajne objave.
+"""Božični oglasi 21.–23. 12. 2026 ob 18:15 (Mark, 21. 12.): vnaprej narejen video namesto običajne objave.
 
 Tik pred objavo se cena in zaloga preverita v trgovini; če se ne ujemata z videom, main.py objavi običajno vsebino.
 Po praznikih se lahko izbriše skupaj z bozic-*.mp4 in klicem v main.py.
@@ -15,19 +15,15 @@ import social
 
 TRGOVINA = "Na mobitrgovina.com ali v trgovini v BTC Cityju (Hala 9)."
 OGLASI = {  # datum: (video, ID izdelka ali None, cena v videu, besedilo)
-    "2026-12-21": ("bozic-i17pm.mp4", 198489, "1229.99",
-                   "Darilo, ki ga opazi vsak 🎁\n\niPhone 17 Pro Max, 256 GB, Cosmic Orange – nov, z vso originalno opremo in "
-                   f"12 meseci garancije.\n\nCena: 1.229,99 € (z DDV)\n\n{TRGOVINA}\n\n"
-                   "#mobitrgovina #božič #darila #iPhone17ProMax #Apple"),
-    "2026-12-22": ("bozic-odkup.mp4", None, "",
+    "2026-12-21": ("bozic-odkup.mp4", None, "",
                    "Stari telefon v predalu? Iz njega naredimo denar za darila 💶\n\nPrinesite ga v trgovino v BTC Cityju "
                    "(Hala 9) ali ga pošljite po pošti. Pregledamo ga in vam ponudimo ceno. Ko se strinjate, dobite denar.\n\n"
                    "Odkupujemo nove in rabljene telefone, ki v celoti delujejo. Ceno preverite na mobitrgovina.com.\n\n"
                    "#mobitrgovina #odkuptelefonov #gotovina #Ljubljana"),
-    "2026-12-23": ("bozic-i17e.mp4", 216477, "799.99",
+    "2026-12-22": ("bozic-i17e.mp4", 216477, "799.99",
                    "Prvi iPhone pod jelko 🎄\n\niPhone 17e, 256 GB, Black – nov (odprta embalaža, neaktiviran), z 12 meseci "
                    f"garancije.\n\nCena: 799,99 € (z DDV)\n\n{TRGOVINA}\n\n#mobitrgovina #božič #darila #iPhone17e #Apple"),
-    "2026-12-24": ("bozic-s26.mp4", 199044, "799.99",
+    "2026-12-23": ("bozic-s26.mp4", 199044, "799.99",
                    "Majhen v roki, velik pod jelko 💙\n\nSamsung Galaxy S26, 256 GB, Sky Blue – nov, z vso originalno opremo in "
                    f"24 meseci garancije.\n\nCena: 799,99 € (z DDV)\n\n{TRGOVINA}\n\n"
                    "#mobitrgovina #božič #darila #GalaxyS26 #Samsung"),
