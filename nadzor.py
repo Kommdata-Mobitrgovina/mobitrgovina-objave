@@ -3,6 +3,7 @@
 Preveri naslovnico, trgovino, stran za odkup in podatke trgovine (Store API, mimo predpomnilnika).
 Ob izpadu ali zelo počasnem odzivu pošlje Marku obvestilo na Telegram, ob ponovnem delovanju pa sporoči,
 koliko časa je trajal izpad. Samo branje – na strani ničesar ne spreminja.
+Ob terminih sproži objave (objave.yml), ker GitHub svoje urnike zamika za več ur.
 Vsakih 30 minut kot gost na telefonu preveri tudi nakup do blagajne (košarica gosta, brez oddaje naročila).
 
 Ob napaki stran preveri še z zunanjih točk (check-host.net). Če ta GitHubov stroj ne doseže NOBENE strani
@@ -20,6 +21,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 STANJE = Path(".nadzor") / "stanje.json"
 CHAT = Path("state") / "telegram.json"
@@ -323,6 +325,64 @@ def main() -> int:
     return 0
 
 
+GH_API = "https://api.github.com/repos/{repo}/actions"
+# (ura po slovenskem času, dnevi 0=pon, vsebina, oblika); prej urnik v objave.yml, ki ga je GitHub zamikal za 3-6 ur
+TERMINI = [
+    ("10:15", range(7), "izdelek", "story"),
+    ("12:05", range(7), "izdelek", "tiktok"),
+    ("18:05", range(7), "izdelek", "tiktok"),
+    ("18:15", (0, 2, 4), "izdelek", "reel"),
+    ("18:15", (1, 3, 5, 6), "odkup", "story"),
+]
+OBJAVA_OKNO_MIN = 240   # zamujen termin nadoknadi največ 4 ure pozneje
+OBJAVA_POSKUSOV = 3     # ponovi le, če stroj ni dosegel trgovine (takrat še ni bilo nič objavljeno)
+KORAK_DOSEG = "Doseg trgovine"
+
+
+def _github(pot: str, telo: dict | None = None):
+    req = urllib.request.Request(
+        GH_API.format(repo=os.environ["GITHUB_REPOSITORY"]) + pot,
+        data=json.dumps(telo).encode() if telo is not None else None,
+        headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}", "Accept": "application/vnd.github+json",
+                 "User-Agent": UA, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        t = r.read().decode()
+    return json.loads(t) if t else {}
+
+
+def _varno_ponoviti(zagon: dict) -> bool:
+    """Res samo, če se je zagon ustavil pri preverbi dosega, torej pred objavljanjem."""
+    if zagon.get("status") != "completed" or zagon.get("conclusion") != "failure":
+        return False
+    posli = _github(f"/runs/{zagon['id']}/jobs")["jobs"]
+    return any(k["name"] == KORAK_DOSEG and k["conclusion"] == "failure" for p in posli for k in p.get("steps") or [])
+
+
+def objave(zdaj: datetime | None = None) -> str:
+    """Ob terminu sproži objavo. Že sproženi termini se vidijo po imenu zagona, zato dvojne objave ni."""
+    if not os.environ.get("GH_TOKEN") or not os.environ.get("GITHUB_REPOSITORY"):
+        return ""
+    zdaj = zdaj or datetime.now(ZoneInfo("Europe/Ljubljana"))
+    zapadli = []
+    for ura, dnevi, slot, oblika in TERMINI:
+        h, m = map(int, ura.split(":"))
+        minut = (zdaj - zdaj.replace(hour=h, minute=m, second=0, microsecond=0)).total_seconds() / 60
+        if zdaj.weekday() in dnevi and 0 <= minut < OBJAVA_OKNO_MIN:
+            zapadli.append((f"Objava {zdaj:%Y-%m-%d} {ura} {slot}/{oblika}", slot, oblika))
+    if not zapadli:
+        return ""
+    zagoni = _github("/workflows/objave.yml/runs?per_page=50")["workflow_runs"]
+    for ime, slot, oblika in zapadli:
+        prej = [z for z in zagoni if z.get("display_title") == ime]
+        if len(prej) >= OBJAVA_POSKUSOV or not all(_varno_ponoviti(z) for z in prej):
+            continue
+        _github("/workflows/objave.yml/dispatches", {"ref": "main", "inputs": {
+            "dry_run": "false", "slot": slot, "format": oblika, "termin": ime}})
+        print(f"Sprožena: {ime} (poskus {len(prej) + 1})", flush=True)
+        return ime  # največ ena na pregled: v vrsti GitHub obdrži le en čakajoči zagon
+    return ""
+
+
 def zanka(minut: float, presledek_s: int = 300) -> int:
     """Preverja vsakih `presledek_s` sekund, dokler ne mine `minut` minut.
 
@@ -336,6 +396,10 @@ def zanka(minut: float, presledek_s: int = 300) -> int:
                 return 0
         except Exception as e:  # en ponesrečen pregled ne sme ustaviti nadzora
             print(f"Pregled ni uspel: {type(e).__name__}: {e}", flush=True)
+        try:
+            objave()
+        except Exception as e:  # GitHub API ne odgovori: poskusi ob naslednjem pregledu
+            print(f"Objave: {type(e).__name__}: {e}", flush=True)
         print("-" * 40, flush=True)
         pocakaj = presledek_s - (time.monotonic() - zacetek)
         if time.monotonic() + max(pocakaj, 0) >= konec:
