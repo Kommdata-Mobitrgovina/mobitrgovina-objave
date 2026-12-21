@@ -1,13 +1,8 @@
 name: Objave na FB in IG
+run-name: ${{ inputs.termin || 'Objava (rocno)' }}
 
 on:
-  schedule:
-    # ure so v UTC (slovenski zimski čas = UTC+1); od 18. 12. 2026 največ 2 objavi na dan na omrežje
-    - cron: "15 9 * * *"       # 10:15 vsak dan zgodba: izdelek (FB + IG)
-    - cron: "15 17 * * 2,4,6,0" # 18:15 tor/čet/sob/ned zgodba: gotovinski odkup (FB + IG)
-    - cron: "15 17 * * 1,3,5"  # 18:15 pon/sre/pet Reel na zid: izmenično izdelek / zabava (FB + IG)
-    - cron: "5 11 * * *"       # 12:05 vsak dan angleški TikTok video
-    - cron: "5 17 * * *"       # 18:05 vsak dan angleški TikTok video
+  # 21. 12. 2026: GitHub je urnike zamikal za 3-6 ur, zato objave ob terminih sproza nadzor.py (TERMINI); ure se spreminjajo tam.
   workflow_dispatch:
     inputs:
       dry_run:
@@ -24,6 +19,10 @@ on:
         type: choice
         options: [story, reel, tiktok]
         default: story
+      termin:
+        description: "Ime termina (izpolni nadzor.py)"
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -37,6 +36,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - name: Doseg trgovine
+        # pred objavljanjem: ce stroj ne doseze trgovine, nadzor.py varno poskusi na drugem stroju
+        run: curl -sSf --retry 2 --connect-timeout 20 --max-time 60 -o /dev/null https://mobitrgovina.com/
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:

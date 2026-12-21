@@ -51,6 +51,7 @@ jobs:
         if: ${{ !inputs.preizkus }}
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          GH_TOKEN: ${{ github.token }}   # za sprozitev objav ob terminih
         run: python3 -u nadzor.py --zanka 55
       - name: Shrani stanje
         if: ${{ always() && !inputs.preizkus }}
