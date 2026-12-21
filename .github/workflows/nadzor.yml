@@ -33,6 +33,9 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Preizkus zunanjega preverjanja
         if: ${{ inputs.preizkus }}
+        env:
+          WC_KEY: ${{ secrets.WC_KEY }}   # samo za branje; klic samopopravila
+          WC_SECRET: ${{ secrets.WC_SECRET }}
         run: python3 -u nadzor.py --preizkus
       - name: Naroči naslednji zagon (brez vrzeli med zagoni)
         if: ${{ !inputs.preizkus && github.ref == 'refs/heads/main' }}
@@ -52,6 +55,8 @@ jobs:
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           GH_TOKEN: ${{ github.token }}   # za sprozitev objav ob terminih
+          WC_KEY: ${{ secrets.WC_KEY }}   # samo za branje; klic samopopravila
+          WC_SECRET: ${{ secrets.WC_SECRET }}
         run: python3 -u nadzor.py --zanka 55
       - name: Shrani stanje
         if: ${{ always() && !inputs.preizkus }}
