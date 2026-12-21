@@ -12,6 +12,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import bozic
 import music
 import obvestila
 import praznicno
@@ -49,6 +50,9 @@ def main() -> int:
     st = social.load_state()
     out_dir = Path("out")
     out_dir.mkdir(exist_ok=True)
+    koda = bozic.objavi(dry, slot, fmt, st)
+    if koda is not None:
+        return koda
     products = social.candidates()
 
     if fmt == "tiktok":

@@ -38,7 +38,13 @@ def wc_get(path: str, **params) -> list | dict:
     base = os.environ["WC_URL"].rstrip("/")
     params.update(consumer_key=os.environ["WC_KEY"], consumer_secret=os.environ["WC_SECRET"])
     for attempt in range(4):
-        r = requests.get(f"{base}/wp-json/wc/v3/{path}", params=params, headers=UA, timeout=90)
+        try:
+            r = requests.get(f"{base}/wp-json/wc/v3/{path}", params=params, headers=UA, timeout=90)
+        except (requests.ConnectionError, requests.Timeout) as e:  # pocasna trgovina: samo branje, varno ponoviti
+            if attempt == 3:
+                raise RuntimeError(f"Trgovina ne odgovarja: {type(e).__name__}") from None  # brez naslova s kljucem
+            time.sleep(10 * (attempt + 1))
+            continue
         if r.ok:
             return r.json()
         time.sleep(10 * (attempt + 1))
