@@ -445,6 +445,7 @@ def zanka(minut: float, presledek_s: int = 300) -> int:
 if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1 and sys.argv[1] == "--preizkus":  # samo preizkus zunanjega preverjanja, brez alarmov
+        print("Samopopravilo:", json.dumps(popravilo(), ensure_ascii=False), flush=True)
         print(json.dumps(zunanji_pregled(), ensure_ascii=False))
         time.sleep(90)  # check-host omejuje zaporedne zahtevke z istega IP (429)
         print(json.dumps(zunanji_pregled("https://httpstat.us/503"), ensure_ascii=False))
