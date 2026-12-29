@@ -217,6 +217,23 @@ def brez_slik() -> list[dict] | None:
     return najdeni
 
 
+def caka_sliko() -> list[dict]:
+    """Izdelki iz uvoza Yukatel, ki jih snippet #143 brez slike ni pustil v trgovino (ključ samo za branje)."""
+    k, s = os.environ.get("WC_KEY"), os.environ.get("WC_SECRET")
+    if not k or not s:
+        return []
+    try:
+        q = urllib.parse.urlencode({"consumer_key": k, "consumer_secret": s, "t": int(time.time())})
+        req = urllib.request.Request(f"https://mobitrgovina.com/wp-json/wc-mt/v1/brez-slik?{q}",
+                                     headers={"User-Agent": UA, "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return [{"id": p["id"], "ime": p["ime"] + " (ni v trgovini, čaka sliko)", "url": p["url"]}
+                    for p in json.loads(r.read().decode())]
+    except Exception as e:  # brez podrobnosti: naslov vsebuje ključ
+        print(f"Seznam čakajočih na sliko ni uspel: {type(e).__name__}", flush=True)
+        return []
+
+
 def preveri_slike(st: dict, zdaj: float) -> None:
     """Javi na Telegram nove izdelke brez slike (vsak izdelek enkrat) in ko so vsi spet s sliko."""
     if zdaj - st.get("slike_cas", 0) < SLIKE_VSAKIH_S:
@@ -225,13 +242,14 @@ def preveri_slike(st: dict, zdaj: float) -> None:
     if najdeni is None:  # pregled ni uspel: poskusi ob naslednjem pregledu, brez alarma
         return
     st["slike_cas"] = zdaj
+    najdeni += caka_sliko()
     prej = set(st.get("brez_slik", []))
     novi = [p for p in najdeni if p["id"] not in prej]
     print(f"Izdelki brez slike: {len(najdeni)}", flush=True)
     if novi:
         vrstice = "\n".join(f"• {p['id']} {p['ime']}\n  {p['url']}" for p in novi[:15])
         vec = f"\n… in še {len(novi) - 15}" if len(novi) > 15 else ""
-        telegram(f"🖼️ mobitrgovina.com: {len(novi)} izdelek(ov) v trgovini nima slike:\n{vrstice}{vec}")
+        telegram(f"🖼️ mobitrgovina.com: {len(novi)} izdelek(ov) nima slike:\n{vrstice}{vec}")
     elif prej and not najdeni:
         telegram("✅ mobitrgovina.com: vsi objavljeni izdelki imajo spet sliko.")
     st["brez_slik"] = [p["id"] for p in najdeni]
