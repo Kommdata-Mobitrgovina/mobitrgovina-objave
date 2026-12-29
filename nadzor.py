@@ -5,6 +5,7 @@ Ob izpadu ali zelo počasnem odzivu pošlje Marku obvestilo na Telegram, ob pono
 koliko časa je trajal izpad. Ob potrjeni napaki trgovina počisti predpomnjene strani (snippet MT Samopopravilo); drugega na strani ne spreminja.
 Ob terminih sproži objave (objave.yml), ker GitHub svoje urnike zamika za več ur.
 Vsakih 30 minut kot gost na telefonu preveri tudi nakup do blagajne (košarica gosta, brez oddaje naročila).
+Vsako uro preveri, ali ima kak objavljen izdelek prazno sliko, in nove javi na Telegram.
 
 Ob napaki stran preveri še z zunanjih točk (check-host.net). Če ta GitHubov stroj ne doseže NOBENE strani
 (samo napake povezave), zunanje točke pa stran dosežejo (13. 12. 2026: blokiran IP stroja, stran je ves čas
@@ -191,6 +192,51 @@ def preveri_nakup() -> list[dict]:
     return rez
 
 
+SLIKE_VSAKIH_S = 60 * 60   # vsako uro preveri, ali ima kak objavljen izdelek prazno sliko
+
+
+def brez_slik() -> list[dict] | None:
+    """Objavljeni, kupcem vidni izdelki brez slike (Store API, kot gost). None, če pregled ni uspel.
+
+    29. 12. 2026: Apple Watch Ultra 3 Trail Loop S/M in M/L (220844, 220845) sta bila od 23. 12. v trgovini brez slike.
+    """
+    ts, najdeni = int(time.time()), []
+    for stran in range(1, 101):
+        try:
+            _, _, t = _klic(f"{API}/products&per_page=100&page={stran}&_fields=id,name,permalink,images&nadzor={ts}")
+            izd = json.loads(t)
+        except Exception as e:
+            print(f"Pregled slik ni uspel: {type(e).__name__}: {str(e)[:120]}", flush=True)
+            return None
+        if not isinstance(izd, list):
+            return None
+        najdeni += [{"id": p["id"], "ime": p.get("name", ""), "url": p.get("permalink", "")}
+                    for p in izd if not p.get("images")]
+        if len(izd) < 100:
+            return najdeni
+    return najdeni
+
+
+def preveri_slike(st: dict, zdaj: float) -> None:
+    """Javi na Telegram nove izdelke brez slike (vsak izdelek enkrat) in ko so vsi spet s sliko."""
+    if zdaj - st.get("slike_cas", 0) < SLIKE_VSAKIH_S:
+        return
+    najdeni = brez_slik()
+    if najdeni is None:  # pregled ni uspel: poskusi ob naslednjem pregledu, brez alarma
+        return
+    st["slike_cas"] = zdaj
+    prej = set(st.get("brez_slik", []))
+    novi = [p for p in najdeni if p["id"] not in prej]
+    print(f"Izdelki brez slike: {len(najdeni)}", flush=True)
+    if novi:
+        vrstice = "\n".join(f"• {p['id']} {p['ime']}\n  {p['url']}" for p in novi[:15])
+        vec = f"\n… in še {len(novi) - 15}" if len(novi) > 15 else ""
+        telegram(f"🖼️ mobitrgovina.com: {len(novi)} izdelek(ov) v trgovini nima slike:\n{vrstice}{vec}")
+    elif prej and not najdeni:
+        telegram("✅ mobitrgovina.com: vsi objavljeni izdelki imajo spet sliko.")
+    st["brez_slik"] = [p["id"] for p in najdeni]
+
+
 POPRAVILO_VSAKIH_S = 30 * 60
 
 
@@ -354,6 +400,10 @@ def main() -> int:
     else:
         st["pocasno_prej"] = False
 
+    try:
+        preveri_slike(st, zdaj)
+    except Exception as e:  # pregled slik ne sme ustaviti nadzora
+        print(f"Pregled slik: {type(e).__name__}: {e}", flush=True)
     st["zadnji"] = {"ura": ura, "rez": [{k: r[k] for k in ("ime", "ok", "koda", "cas")} for r in rez]}
     STANJE.parent.mkdir(exist_ok=True)
     STANJE.write_text(json.dumps(st, ensure_ascii=False))
